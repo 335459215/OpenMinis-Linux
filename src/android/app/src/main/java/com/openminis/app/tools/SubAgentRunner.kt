@@ -173,7 +173,31 @@ object SubAgentRunner {
                 var thinkSeg = 0
                 // Compact accumulated history before it can blow the context
                 // window; the freshest tool results stay verbatim.
-                val sendHistory = SubAgentHistoryCompactor.compact(history)
+                val sendHistory = SubAgentHistoryCompactor.compact(
+                    history = history,
+                    archive = { snapshot ->
+                        // provider.extraHeaders contains request credentials and is
+                        // NOT passed to persistence; only values are supplied to
+                        // the masker, never serialized into the snapshot.
+                        val ctx = roleContext?.applicationContext
+                        val sessionId = roleContext?.let { context ->
+                            runCatching {
+                                val app = context.applicationContext as? com.openminis.app.MinisApp
+                                app?.let { com.openminis.app.di.AppGraph.chatBinderOrNull()?.activeSessionId }
+                            }.getOrNull()
+                        } ?: kotlin.coroutines.coroutineContext[SubAgentLane]?.id
+                            ?.let(com.openminis.app.sandbox.SessionWorkspace::ownerSessionId)
+                        if (ctx == null || sessionId.isNullOrBlank()) null else {
+                            ToolOutputSpill.offloadFullOutput(
+                                ctx,
+                                sessionId,
+                                "subagent-history",
+                                snapshot,
+                            )
+                        }
+                    },
+                    sensitiveValues = extraHeaders.values,
+                )
                 var textSb = StringBuilder()
                 var toolCalls = mutableListOf<Triple<String, String, JSONObject>>()
                 // [T-subagent-retry / T-subagent-resume] An LLM call that dies on a
