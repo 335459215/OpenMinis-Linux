@@ -553,6 +553,12 @@
     <string name="settings_auto_new_session_threshold_subtitle">Counted separately for each chat</string>
     <string name="settings_auto_new_session_dialog_body">Choose how many successful compactions should trigger a fresh chat.</string>
     <string name="settings_auto_new_session_times">%1$d times</string>
+    <string name="settings_round_compact_enabled">Compact by major rounds</string>
+    <string name="settings_round_compact_enabled_subtitle">Independent of the token-based compact toggle. At a 100-turn limit, prefer a completed-stage boundary from about turn 80 and reserve handoff by turn 90. Failed compaction keeps existing history, but summaries can omit details; this is not lossless.</string>
+    <string name="settings_round_compact_limit">Major-round turn limit</string>
+    <string name="settings_round_compact_limit_subtitle">Maximum agent turns per major round (one user request), from 20 to 1000; default 100. The global safety cap still applies.</string>
+    <string name="settings_round_compact_safety_subtitle">The existing global agent-turn safety cap remains in force.</string>
+    <string name="settings_round_compact_history_subtitle">If compaction fails, existing history is kept. Summaries may still omit details, so this is not a lossless guarantee.</string>
     <string name="settings_compact_threshold">Auto-compact threshold</string>
     <string name="settings_compact_threshold_subtitle">Compress context when this share is reached</string>
     <string name="settings_compact_threshold_dialog_body">Drag to choose when automatic context compression starts (50–95%).</string>

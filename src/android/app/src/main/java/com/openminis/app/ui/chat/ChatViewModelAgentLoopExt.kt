@@ -177,6 +177,9 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
     // still-over-threshold history stops the turn. Mirrors iOS
     // maxInLoopCompactions.
     var inLoopCompactions = 0
+    // A runAgentLoop covers ONE user request, so the round budget is restored
+    // from persisted history; otherwise the 80/90 window never opens.
+    val roundRuntime = seedRoundCompactRuntime(newRoundCompactRuntime())
     // [T-compact-on-context-overflow] How many times THIS runAgentLoop compacted
     // in response to the provider's own context verdict (ContextLengthExceeded),
     // not the token estimate. Capped at 1: if the provider still refuses after
@@ -248,7 +251,7 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
         // could blow past the thresholds mid-loop; offload alone can't
         // recover when the bulk is the model's own text. Runs AFTER offload
         // so it judges the post-offload size.
-        when (inLoopContextCheck(inLoopCompactions)) {
+        when (inLoopContextCheck(inLoopCompactions, roundRuntime)) {
             ChatViewModel.InLoopContextAction.PROCEED -> {}
             ChatViewModel.InLoopContextAction.COMPACTED -> {
                 // The next API call reads the freshly-compacted
@@ -296,7 +299,7 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                 // are not in scope. Everything from previous turns was
                 // already persisted by those turns.
                 appendSystemInfo(
-                    text = context.getString(R.string.vm_context_full_unreduced),
+                    text = roundRuntime.stopReason ?: context.getString(R.string.vm_context_full_unreduced),
                     iconKind = "compact",
                 )
                 // [T-android-group-pause-badge-restamp] A LIVE interruption
@@ -425,7 +428,16 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                     ),
                 )
             }
+            val previousMarker = _cachedLatestMarker
+            roundRuntime.attemptStarted()
             val compacted = awaitCompaction()
+            currentCoroutineContext().ensureActive()
+            val compactMarker = _cachedLatestMarker
+            roundRuntime.compactionFinished(
+                compacted && compactMarker != null && compactMarker.id != previousMarker?.id &&
+                    !compactMarker.lastCompactedMessageId.isNullOrBlank() &&
+                    compactMarker.lastCompactedMessageId != previousMarker?.lastCompactedMessageId,
+            )
             withContext(Dispatchers.Main) { clearInlineError() }
             return compacted
         }
@@ -551,6 +563,7 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                     if (hook == null) prompt else "$prompt\n\n$hook"
                 }
                 streamPhase.startAttempt()
+                roundRuntime.requestDispatched()
                 currentProvider.streamMessage(
                     applyRequestImageBudget(requestHistory),
                     turnSystemPrompt, dynamicMaxTokens(currentProvider, lastContextTokens),
@@ -1425,6 +1438,7 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                     requestedLevel = turnThinkingLevel,
                 )
                 if (activeRun?.isStopped == true) { loopExitedNormally = true; break }
+                roundRuntime.textTurnPersisted(persistedId)
                 val steering = com.openminis.app.goal.GoalContinuation.note(goal)
                 appendBoundedHistory(
                     LLMMessage(
@@ -1493,11 +1507,12 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                 // consecutive user messages and providers reject the sequence.
                 val turnParts = buildTurnParts(allToolBlocks, turnStartBlockIndex, allToolInputs)
                 val blockMeta = allToolBlocks.filter { it.kind == "tool_use" }.associateBy { it.id }
-                persistAssistantTurnForRun(
+                val nudgePersistedId = persistAssistantTurnForRun(
                     checkNotNull(activeRun) { "Agent loop has no persistence owner" }, turnParts, lastUsage, turnReasoningContent, blockMeta, accumulatedText,
                     requestedLevel = turnThinkingLevel,
                 )
                 if (activeRun?.isStopped == true) { loopExitedNormally = true; break }
+                roundRuntime.textTurnPersisted(nudgePersistedId)
                 appendBoundedHistory(
                     LLMMessage(
                         role = LLMMessage.Role.USER,
@@ -1532,6 +1547,7 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                 accumulatedText,
             )
             if (activeRun?.isStopped == true) { loopExitedNormally = true; break }
+            roundRuntime.textTurnPersisted(persistedId)
             // [T-error-persist-android] Empty-response hint: the model ended a turn
             // (finish=stop/end_turn) with no visible text and no tool blocks — the
             // user just sees a blank bubble. Surface a hint instead (near-full context
@@ -1840,6 +1856,9 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
             contentParts = resultParts,
             dbMessageId = toolResultDbId,
         ))
+        roundRuntime.toolCyclePersisted(
+            turnParts, resultParts, assistantDbId, toolResultDbId,
+        )
         val turnUsageTokens = (lastUsage?.inputTokens ?: 0).toLong() + (lastUsage?.outputTokens ?: 0).toLong()
         val goalUsageResult = if (goalMountedForCurrentRequest) runCatching {
             goalManager.recordUsage(

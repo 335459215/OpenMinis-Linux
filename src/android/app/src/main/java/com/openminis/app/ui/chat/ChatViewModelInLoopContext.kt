@@ -1,16 +1,47 @@
 package com.openminis.app.ui.chat
 
 import com.openminis.app.data.ContextPolicy
+import com.openminis.app.agent.RoundCompactRuntime
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.ui.chat.ChatViewModel.InLoopContextAction
 import com.openminis.app.R
 
 /**
- * [T-android-auto-compact-inloop] Max in-loop compactions per runAgentLoop.
- * Bounds compact-thrash within a single turn; the MAX_AGENT_TURNS ceiling is
- * never reset by compaction, so this is a second, tighter backstop.
+ * [T-android-auto-compact-inloop] Max TOKEN-triggered compactions per runAgentLoop.
+ * Round handoffs have their own minimum interval; neither resets the existing
+ * MAX_AGENT_TURNS / ToolLimitPrefs global runaway ceiling.
  */
 private val maxInLoopCompactions = 3
+
+/** Freeze user settings for one bounded run; next run picks up edits. */
+internal fun newRoundCompactRuntime(): RoundCompactRuntime = RoundCompactRuntime(
+    RoundCompactPolicy(
+        enabled = com.openminis.app.data.AutoCompactPrefs.roundEnabled(),
+        roundLimit = com.openminis.app.data.AutoCompactPrefs.roundLimit(),
+    ),
+)
+
+/**
+ * Rounds already spent in this session since the last committed compact marker.
+ * A single runAgentLoop only covers one user request, so the round budget has to
+ * be restored from persisted assistant rows or the soft/hard window is
+ * unreachable for normal conversations. Returns 0 when round compaction is off
+ * (no query, no cost) and never throws — a failed read only under-counts.
+ */
+internal suspend fun ChatViewModel.seedRoundCompactRuntime(
+    runtime: RoundCompactRuntime,
+    sessionId: String? = activeSessionId,
+): RoundCompactRuntime {
+    if (!runtime.policy.enabled || sessionId.isNullOrBlank()) return runtime
+    val spent = runCatching {
+        val anchorSort = chatRepository.dao.compactAnchorSortOrder(sessionId)
+        chatRepository.dao.countAssistantRowsAfterSort(sessionId, anchorSort)
+    }.getOrDefault(0)
+    runtime.seedSpentRounds(spent)
+    return runtime
+}
 
 /**
  * [T-android-auto-compact-inloop] Re-evaluate [ContextPolicy] between agent
@@ -25,7 +56,21 @@ private val maxInLoopCompactions = 3
  * Blocks until the compaction attempt settles, because the next API call
  * must read the freshly-compacted history.
  */
-internal suspend fun ChatViewModel.inLoopContextCheck(compactionsSoFar: Int): InLoopContextAction {
+internal suspend fun ChatViewModel.inLoopContextCheck(
+    compactionsSoFar: Int,
+    roundRuntime: RoundCompactRuntime? = null,
+): InLoopContextAction {
+    // Token pressure wins; round pressure is an explicitly separate reason,
+    // never a coverage gap or UI-message count. Unknown usage must not disable it.
+    val tokenAction = inLoopTokenContextCheck(compactionsSoFar, roundRuntime)
+    if (tokenAction != InLoopContextAction.PROCEED) return tokenAction
+    return inLoopRoundContextCheck(roundRuntime)
+}
+
+private suspend fun ChatViewModel.inLoopTokenContextCheck(
+    compactionsSoFar: Int,
+    roundRuntime: RoundCompactRuntime?,
+): InLoopContextAction {
     val tokens = contextTokensForPolicy()
     if (tokens <= 0) return InLoopContextAction.PROCEED
     val window = effectiveContextWindowTokens() ?: return InLoopContextAction.PROCEED
@@ -34,7 +79,8 @@ internal suspend fun ChatViewModel.inLoopContextCheck(compactionsSoFar: Int): In
         ContextPolicy.CheckResult.OK -> InLoopContextAction.PROCEED
 
         ContextPolicy.CheckResult.NEEDS_COMPACT -> {
-            if (compactionsSoFar >= maxInLoopCompactions) {
+            val tokenCompactions = roundRuntime?.tokenCompactions ?: compactionsSoFar
+            if (tokenCompactions >= maxInLoopCompactions) {
                 AppLogger.warning(
                     ChatViewModel.TAG,
                     "[AutoCompact] still over threshold after $compactionsSoFar compaction(s) — stopping",
@@ -57,7 +103,14 @@ internal suspend fun ChatViewModel.inLoopContextCheck(compactionsSoFar: Int): In
                 text = context.getString(R.string.vm_context_filling_compacting, tokens, window),
                 iconKind = "compact",
             )
+            val previousMarker = _cachedLatestMarker
+            roundRuntime?.tokenAttemptStarted()
             val ok = awaitCompaction()
+            currentCoroutineContext().ensureActive()
+            roundRuntime?.compactionFinished(
+                ok && _cachedLatestMarker?.id != previousMarker?.id &&
+                    _cachedLatestMarker?.lastCompactedMessageId != previousMarker?.lastCompactedMessageId,
+            )
             if (!ok) {
                 // [T-compact-noop-recovery] A false return no longer means
                 // "the turn is dead": it can also be a no-op compact (nothing
@@ -114,3 +167,46 @@ internal suspend fun ChatViewModel.inLoopContextCheck(compactionsSoFar: Int): In
     }
 }
 
+
+/** Same atomic compactor and the same seal/swap continuation as the token path. */
+private suspend fun ChatViewModel.inLoopRoundContextCheck(
+    runtime: RoundCompactRuntime?,
+): InLoopContextAction {
+    if (runtime == null) return InLoopContextAction.PROCEED
+    val decision = runtime.decision()
+    if (decision == RoundCompactPolicy.Decision.PROCEED) return InLoopContextAction.PROCEED
+    if (decision == RoundCompactPolicy.Decision.STOP) {
+        runtime.stopReason = "Round handoff paused: no safe tool boundary or the summary reserve is spent. Resume to retry; history is unchanged."
+        AppLogger.warning(ChatViewModel.TAG, "[RoundCompact] stopped at ${runtime.state.cycleRounds}/${runtime.policy.roundLimit}")
+        return InLoopContextAction.STOP
+    }
+    val before = _cachedLatestMarker
+    runtime.attemptStarted()
+    AppLogger.info(
+        ChatViewModel.TAG,
+        "[RoundCompact] reason=$decision requests=${runtime.state.requests} " +
+            "cycle=${runtime.state.cycleRounds}/${runtime.policy.roundLimit} " +
+            "reserve=${runtime.policy.reserveRounds}",
+    )
+    val ok = awaitCompaction()
+    currentCoroutineContext().ensureActive()
+    val after = _cachedLatestMarker
+    // compactAll's already-covered branch reports true. That is useful for
+    // tokens, but cannot mint a fresh round cycle without advancing the anchor.
+    val committed = ok && after != null && after.id != before?.id &&
+        !after.lastCompactedMessageId.isNullOrBlank() &&
+        after.lastCompactedMessageId != before?.lastCompactedMessageId
+    runtime.compactionFinished(committed)
+    if (committed) {
+        _lastTurnContextTokens.value = 0
+        return InLoopContextAction.COMPACTED
+    }
+    AppLogger.warning(ChatViewModel.TAG, "[RoundCompact] failed/no-op; keeping cycle and history")
+    return if (decision == RoundCompactPolicy.Decision.COMPACT_FOR_RESERVE) {
+        runtime.stopReason = "Round handoff failed; paused with history and round count preserved. Resume to retry."
+        InLoopContextAction.STOP
+    } else {
+        // The early window permits progress before retry, never a tight loop.
+        InLoopContextAction.PROCEED
+    }
+}

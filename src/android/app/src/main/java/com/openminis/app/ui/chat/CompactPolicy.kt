@@ -43,6 +43,17 @@ internal object CompactPolicy {
 
     const val MIN_ACCEPTABLE_SUMMARY_CHARS = 120
 
+    /** A leaf must at least say something; shorter means the model stalled. */
+    const val MIN_LEAF_SUMMARY_CHARS = 60
+
+    /** Floor for a tiny segment: one honest sentence is enough there. */
+    const val MIN_LEAF_SUMMARY_CHARS_LOW = 20
+
+    /** Below this the copy-ratio guard is meaningless (tiny segments). */
+    const val LEAF_COPY_GUARD_MIN_CHARS = 2_000
+
+    const val DEFAULT_SUMMARY_CONTEXT_WINDOW = 128_000
+
     /**
      * CJK-aware token estimate. `length / 4` under-counts Chinese by 3-4x,
      * which kept the proactive split from firing on Chinese-heavy sessions.
@@ -101,6 +112,38 @@ internal object CompactPolicy {
             depth < maxDepth &&
             estimatedTokens > tokenBudget &&
             callsAlreadySpent + 2 <= callBudget
+
+    /** Resolve the window for the model serving the current compaction stage. */
+    fun effectiveContextWindow(stageWindow: Int?, sessionWindow: Int?): Int =
+        stageWindow?.takeIf { it > 0 }
+            ?: sessionWindow?.takeIf { it > 0 }
+            ?: DEFAULT_SUMMARY_CONTEXT_WINDOW
+
+    /**
+     * Reject a leaf that carries no new state: blank, too short to be a
+     * summary of its own segment, an exact copy of the carried memory, or a
+     * verbatim echo of the transcript it was asked to condense.
+     *
+     * The length floor scales with the segment so a genuinely small segment
+     * (two short messages) can still produce a short, honest summary.
+     */
+    fun isCompactLeafSummaryAcceptable(
+        summary: String,
+        sourceText: String,
+        previousSummary: String?,
+    ): Boolean {
+        val trimmed = summary.trim()
+        val floor = (sourceText.length / 12).coerceIn(MIN_LEAF_SUMMARY_CHARS_LOW, MIN_LEAF_SUMMARY_CHARS)
+        if (trimmed.length < floor) return false
+        val previous = previousSummary?.trim()?.takeIf { it.isNotEmpty() }
+        if (previous != null && trimmed.equals(previous, ignoreCase = true)) return false
+        if (sourceText.length >= LEAF_COPY_GUARD_MIN_CHARS &&
+            trimmed.length * 10 >= sourceText.length * 9
+        ) {
+            return false
+        }
+        return true
+    }
 
     /** Wall-clock budget for compacting a transcript of [transcriptChars]. */
     fun compactTimeoutMsFor(transcriptChars: Int): Long {

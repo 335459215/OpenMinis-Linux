@@ -22,14 +22,31 @@ internal suspend fun ChatViewModel.generateCompactSummaryWithSplitting(
     previousSummary: String? = null,
     depth: Int = 0,
 ): String {
-    val transcript = buildConversationTextForSummary(messages)
-    val conversationText = if (previousSummary.isNullOrBlank()) {
-        transcript
+    val summaryContextWindow = CompactPolicy.effectiveContextWindow(
+        compactLeafAttempt?.model?.contextWindow,
+        currentModel?.contextWindow,
+    )
+    val sourceOversized = depth == 0 && hasOversizedSummaryField(
+        messages,
+        summaryContextWindow,
+        previousSummary,
+    )
+    // Segment one huge source field into complete, Unicode-safe messages before
+    // the provider call. ToolUse JSON is intentionally plain text here, with a
+    // locator marker; it is never parsed or cut as JSON.
+    val inputMessages = if (sourceOversized) {
+        segmentSummaryMessagesForSummary(
+            messages,
+            summaryContextWindow,
+            previousSummary,
+        )
     } else {
-        "Previous context summary:\n$previousSummary\n\n" +
-            "New conversation to merge:\n$transcript"
+        messages
     }
-    val tokenBudget = ChatViewModel.compactSegmentTokenBudget(currentModel?.contextWindow ?: 128_000)
+    val inputPreviousSummary = if (sourceOversized) null else previousSummary
+    val transcript = buildConversationTextForSummary(inputMessages)
+    val conversationText = CompactHandoffRetention.conversationText(inputPreviousSummary, transcript)
+    val tokenBudget = ChatViewModel.compactSegmentTokenBudget(summaryContextWindow)
     val estimatedTokens = ChatViewModel.estimateCompactTokens(conversationText)
     // [T-android-compact-large-history] Size the budget/depth from THIS
     // transcript before the first split decision, instead of pinning every
@@ -42,8 +59,8 @@ internal suspend fun ChatViewModel.generateCompactSummaryWithSplitting(
     }
     val callBudget = compactCallBudget
     val maxDepth = compactMaxSplitDepth
-    if (compactAllowSplit && ChatViewModel.shouldProactivelySplit(
-            messages.size,
+    if (ChatViewModel.shouldProactivelySplit(
+            inputMessages.size,
             estimatedTokens,
             tokenBudget,
             depth,
@@ -54,10 +71,10 @@ internal suspend fun ChatViewModel.generateCompactSummaryWithSplitting(
     ) {
         AppLogger.info(
             ChatViewModel.TAG,
-            "[Compact] proactive split ${messages.size} msgs ~$estimatedTokens tok " +
+            "[Compact] proactive split ${inputMessages.size} msgs ~$estimatedTokens tok " +
                 "(budget=$tokenBudget, depth=$depth)",
         )
-        val partial = splitCompactHalves(messages, previousSummary, depth)
+        val partial = splitCompactHalves(inputMessages, inputPreviousSummary, depth)
         return if (depth == 0 && compactCallsIssued.get() > 1) {
             mergeCompactSummaries(partial)
         } else {
@@ -83,14 +100,14 @@ internal suspend fun ChatViewModel.generateCompactSummaryWithSplitting(
     return try {
         val gate = compactLeafGate
         if (gate == null) {
-            generateCompactSummary(conversationText)
+            generateCompactSummary(conversationText, transcript, inputPreviousSummary)
         } else {
-            gate.withPermit { generateCompactSummary(conversationText) }
+            gate.withPermit { generateCompactSummary(conversationText, transcript, inputPreviousSummary) }
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        if (!compactAllowSplit || !isSegmentRetryableError(e) || messages.size < 2 || depth >= maxDepth) {
+        if (!isSegmentRetryableError(e) || inputMessages.size < 2 || depth >= maxDepth) {
             throw e
         }
         // Don't start a split we cannot afford to finish: a half that
@@ -105,9 +122,9 @@ internal suspend fun ChatViewModel.generateCompactSummaryWithSplitting(
         }
         AppLogger.info(
             ChatViewModel.TAG,
-            "[Compact] Splitting ${messages.size} messages after retryable error (depth=$depth)",
+            "[Compact] Splitting ${inputMessages.size} messages after retryable error (depth=$depth)",
         )
-        val partial = splitCompactHalves(messages, previousSummary = null, depth)
+        val partial = splitCompactHalves(inputMessages, inputPreviousSummary, depth)
         return if (depth == 0 && compactCallsIssued.get() > 1) {
             mergeCompactSummaries(partial)
         } else {

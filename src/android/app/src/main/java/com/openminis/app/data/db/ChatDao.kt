@@ -301,6 +301,23 @@ interface ChatDao : MessageHeadDao, ChatTruncationDao, SessionBindingDao, UsageS
     @Query("SELECT parts_json FROM messages WHERE session_id = :sessionId AND role = 'user' ORDER BY sort_order ASC, created_at ASC, id ASC LIMIT 1")
     suspend fun firstUserPartsJson(sessionId: String): String?
 
+    /**
+     * Assistant rows newer than the newest compact marker's anchor.
+     *
+     * The anchor subquery is evaluated ONCE through [countAnchorSortOrder] and
+     * returns NULL when the marker is missing OR its anchor row was deleted.
+     * The old form joined the anchor and fell back to `COALESCE(..., -1)`, so a
+     * dangling anchor silently counted the WHOLE session — a 200-row chat then
+     * seeded 200 spent rounds, tripped the hard line on its first iteration and
+     * killed the turn instead of compacting. NULL means "nothing was folded
+     * yet", which is the honest reading: 0, not "all of it".
+     */
+    @Query("SELECT anchor.sort_order FROM compact_markers marker JOIN messages anchor ON anchor.id = marker.last_compacted_message_id AND anchor.session_id = :sessionId WHERE marker.session_id = :sessionId ORDER BY marker.created_at DESC, marker.id DESC LIMIT 1")
+    suspend fun compactAnchorSortOrder(sessionId: String): Int?
+
+    @Query("SELECT COUNT(*) FROM messages WHERE session_id = :sessionId AND role = 'assistant' AND (:anchorSort IS NULL OR sort_order > :anchorSort)")
+    suspend fun countAssistantRowsAfterSort(sessionId: String, anchorSort: Int?): Int
+
     @Query("SELECT COUNT(*) FROM messages WHERE session_id = :sessionId AND sort_order < :sortOrder")
     suspend fun countMessagesBeforeSort(sessionId: String, sortOrder: Int): Int
 

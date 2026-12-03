@@ -1,8 +1,8 @@
 package com.openminis.app.ui.chat
 
-import com.openminis.app.R
-import com.openminis.app.logging.AppLogger
+import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.LLMMessage
+import com.openminis.app.logging.AppLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
@@ -15,54 +15,32 @@ internal suspend fun ChatViewModel.runTwoShotCompact(
     stages: List<ChatViewModel.CompactAttempt>,
     timeoutMs: Long,
 ): String {
-    val existing = previousSummary
-    if (stages.isEmpty()) {
-        throw IllegalStateException("No LLM provider available for compaction")
-    }
-    var lastError: Exception? = null
-    // [T-compact-reduced-retry] Both full-size stages failed. Truncation
-    // is the LAST resort because it discards history outright, so try one
-    // more pass on a reduced input first: the newest slice of the range
-    // plus the previous summary. A provider that refused for size or
-    // complexity reasons can often still answer a smaller request, and
-    // keeping the tail preserves the most recent turns either way.
-    //
-    // [T-compact-fallback-walk] The reduced pass re-walks the SAME stage
-    // list. Resetting compactLeafAttempt between passes used to make the
-    // leaf re-resolve to the session model only — so a session provider
-    // that was down outright (auth, 5xx) burned the reduced shot on the
-    // same broken endpoint and the fallback models never saw it. A
-    // smaller request rescues a size failure; a different provider
-    // rescues an outage; the reduced pass needs both.
-    val reduced = ChatViewModel.reducedCompactRetryInput(messages)
-    val passes = buildList {
-        add(messages to false)
-        if (reduced != null) add(reduced to true)
-    }
-    for ((input, isReduced) in passes) {
-        if (isReduced) {
-            AppLogger.warning(
-                ChatViewModel.TAG,
-                "[Compact] all stages failed (${lastError?.message}); retrying on reduced " +
-                    "input ${input.size}/${messages.size} messages before truncating",
-            )
-            withContext(Dispatchers.Main) {
-                appendSystemInfo(
-                    "All compact attempts failed (${lastError?.message ?: "no output"}). " +
-                        "Retrying on a smaller slice before dropping older context.",
-                    "compact",
-                )
+    // Scan raw text, not the head/tail transcript preview. Citations are opaque
+    // locators and cannot be recreated reliably by a summarization model.
+    val references = CompactHandoffRetention.originalReferences(sequence {
+        previousSummary?.let { yield(it) }
+        for (message in messages) {
+            yield(message.content)
+            for (part in message.contentParts) when (part) {
+                is AgentContentPart.Text -> yield(part.text)
+                is AgentContentPart.ToolResult -> yield(part.content)
+                else -> Unit
             }
-            compactCallsIssued.set(0)
         }
-        for ((index, stage) in stages.withIndex()) {
+    })
+    try {
+        return CompactHandoffRetention.summarizeWithFallback(
+            stages = stages.withIndex().toList(),
+            previousSummary = previousSummary,
+            references = references,
+            acceptable = { it.isNotEmpty() && ChatViewModel.isCompactSummaryAcceptable(it, messages) },
+            retryable = { it !is CancellationException || it is TimeoutCancellationException },
+            onFailure = { (_, stage), error ->
+                AppLogger.warning(ChatViewModel.TAG, "[Compact] stage ${stage.kind} failed: ${error.message}")
+            },
+        ) { (index, stage) ->
             val stageNo = index + 1
             compactLeafAttempt = stage
-            // [T-android-compact-large-history] Each stage gets its own leaf
-            // budget: a session stage that burned every call on splits used to
-            // leave the retry/fallback stage with nothing, so the walk was a
-            // guaranteed double failure. Time is still bounded by
-            // stageTimeout per stage.
             compactCallsIssued.set(0)
             _compactProgress.value = _compactProgress.value?.copy(
                 stage = stageNo,
@@ -70,84 +48,29 @@ internal suspend fun ChatViewModel.runTwoShotCompact(
                 stageKind = stage.kind,
                 modelLabel = stage.label,
                 nextHint = stage.nextHint,
-                callsIssued = compactCallsIssued.get(),
+                callsIssued = 0,
                 callBudget = compactCallBudget,
             )
-            val headline = when (stage.kind) {
-                "fallback" -> "Compressing ($stageNo/${stages.size}) with fallback model ${stage.label}."
-                "session-retry" -> "Compressing ($stageNo/${stages.size}) retrying current model ${stage.label}. No fallback set."
-                else -> "Compressing ($stageNo/${stages.size}) with current model ${stage.label}."
-            } + when (stage.nextHint) {
-                "fallback" -> " If this fails, the next model is tried."
-                "session-retry" -> " If this fails, the current model is tried once more."
-                else -> " If this fails, older context is truncated."
-            }
             withContext(Dispatchers.Main) {
-                appendSystemInfo(headline, "compact")
+                appendSystemInfo(
+                    "Compressing ($stageNo/${stages.size}) with ${stage.label}. " +
+                        if (stageNo < stages.size) "If this fails, the next model is tried."
+                        else "If this fails, the previous summary and original history are kept.",
+                    "compact",
+                )
             }
             try {
-                val stageTimeout = minOf(timeoutMs, 240_000L)
-                val text = withTimeout(stageTimeout) {
-                    generateCompactSummaryWithSplitting(input, existing, 0)
-                }.trim()
-                // [T-compact-summary-quality] A short or off-target summary
-                // silently poisons every later turn: the model then reasons
-                // from a summary that dropped the user's actual goal. Treat a
-                // failing check as a stage failure so the next stage (or the
-                // reduced pass) still gets a chance.
-                if (text.isNotEmpty() && ChatViewModel.isCompactSummaryAcceptable(text, input)) {
-                    if (isReduced) {
-                        AppLogger.info(
-                            ChatViewModel.TAG,
-                            "[Compact] reduced-input retry succeeded via ${stage.label} (${text.length} chars)",
-                        )
-                    }
-                    return text
+                withTimeout(minOf(timeoutMs, 240_000L)) {
+                    generateCompactSummaryWithSplitting(messages, previousSummary, 0)
                 }
-                lastError = IllegalStateException(
-                    if (text.isEmpty()) "empty compact summary from ${stage.label}"
-                    else "compact summary from ${stage.label} failed the quality check " +
-                        "(${text.length} chars)",
-                )
-            } catch (e: CancellationException) {
-                if (e is kotlinx.coroutines.TimeoutCancellationException) {
-                    lastError = e
-                    AppLogger.warning(ChatViewModel.TAG, "[Compact] stage ${stage.kind} timed out")
-                } else {
-                    throw e
-                }
-            } catch (e: Exception) {
-                lastError = e
-                AppLogger.warning(ChatViewModel.TAG, "[Compact] stage ${stage.kind} failed: ${e.message}")
             } finally {
                 compactLeafAttempt = null
             }
         }
+    } finally {
+        compactLeafAttempt = null
     }
-    AppLogger.warning(ChatViewModel.TAG, "[Compact] compaction exhausted, truncating older context: ${lastError?.message}")
-    // [T-compact-failure-taxonomy] The truncation path used to print the raw
-    // exception text ("empty compact summary from fallback", "compact summary
-    // from primary failed the quality check (412 chars)"). Nothing in that told
-    // the user whether retrying helps, whether to switch models, or whether the
-    // provider was down. Bucket by cause and name the next step instead.
-    val reason = when {
-        lastError == null -> context.getString(R.string.compact_reason_no_output)
-        lastError is TimeoutCancellationException -> context.getString(R.string.compact_reason_timeout)
-        lastError!!.message?.contains("empty compact summary") == true ->
-            context.getString(R.string.compact_reason_empty)
-        lastError!!.message?.contains("quality check") == true ->
-            context.getString(R.string.compact_reason_quality)
-        else -> context.getString(
-            R.string.compact_reason_error,
-            lastError!!.message ?: lastError!!.javaClass.simpleName,
-        )
-    }
-    withContext(Dispatchers.Main) {
-        appendSystemInfo(
-            text = context.getString(R.string.vm_compaction_exhausted, reason),
-            iconKind = "compact",
-        )
-    }
-    return existing?.takeIf { it.isNotBlank() }
-        ?: "Earlier conversation was truncated after compaction failed. Recent turns remain below."
+    // No reduced-tail retry: it used to advance the full-range marker after
+    // summarizing only the tail. Existing fallback models still see the entire
+    // range, without recursively dispatching tools or launching a sub-agent.
 }

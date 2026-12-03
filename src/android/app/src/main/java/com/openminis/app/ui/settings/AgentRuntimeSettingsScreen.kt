@@ -27,6 +27,8 @@ import com.openminis.app.ui.theme.IosTeal
 fun AgentRuntimeSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var compactThreshold by remember { mutableStateOf(AutoCompactPrefs.thresholdPercent()) }
+    var roundCompactEnabled by remember { mutableStateOf(AutoCompactPrefs.roundEnabled()) }
+    var roundCompactLimit by remember { mutableStateOf(AutoCompactPrefs.roundLimit()) }
     var autoNewSessionEnabled by remember {
         mutableStateOf(AutoCompactPrefs.autoNewSessionEnabled())
     }
@@ -55,6 +57,36 @@ fun AgentRuntimeSettingsScreen(onBack: () -> Unit) {
                 trailing = { Text("$compactThreshold%") },
                 onClick = { showCompactThresholdDialog = true },
             )
+            SettingsSwitchRow(
+                title = stringResource(R.string.settings_round_compact_enabled),
+                helpText = stringResource(R.string.settings_round_compact_enabled_subtitle),
+                checked = roundCompactEnabled,
+                onCheckedChange = { enabled ->
+                    AutoCompactPrefs.setRoundEnabled(context, enabled)
+                    roundCompactEnabled = AutoCompactPrefs.roundEnabled()
+                },
+                icon = Icons.Outlined.Repeat,
+                iconColor = IosTeal,
+            )
+            if (roundCompactEnabled) {
+                SettingsRow(
+                    icon = Icons.Outlined.Tune,
+                    iconColor = IosTeal,
+                    title = stringResource(R.string.settings_round_compact_limit),
+                    helpText = stringResource(R.string.settings_round_compact_limit_subtitle),
+                    trailing = {
+                        EditableStepperValue(
+                            value = roundCompactLimit,
+                            min = AutoCompactPrefs.MIN_ROUND_LIMIT,
+                            max = AutoCompactPrefs.MAX_ROUND_LIMIT,
+                            onValueChange = { limit ->
+                                AutoCompactPrefs.setRoundLimit(context, limit)
+                                roundCompactLimit = AutoCompactPrefs.roundLimit()
+                            },
+                        )
+                    },
+                )
+            }
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_auto_new_session),
                 helpText = stringResource(R.string.settings_auto_new_session_subtitle),

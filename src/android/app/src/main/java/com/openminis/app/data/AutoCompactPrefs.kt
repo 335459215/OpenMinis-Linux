@@ -32,6 +32,13 @@ object AutoCompactPrefs {
     private const val PREFS = "minis_auto_compact_prefs"
     private const val KEY_ENABLED = "autoCompactOnThreshold"
     private const val KEY_THRESHOLD = "autoCompactThresholdPercent"
+    private const val KEY_ROUND_ENABLED = "autoCompactRoundEnabled"
+    private const val KEY_ROUND_LIMIT = "autoCompactRoundLimit"
+    const val DEFAULT_ROUND_LIMIT = 100
+    const val MIN_ROUND_LIMIT = 20
+    const val MAX_ROUND_LIMIT = 1000
+    /** Cross-request round compaction is on unless the user explicitly disables it. */
+    const val DEFAULT_ROUND_ENABLED = true
     private const val KEY_AUTO_NEW_SESSION_ENABLED = "autoNewSessionAfterCompaction"
     private const val KEY_AUTO_NEW_SESSION_THRESHOLD = "autoNewSessionCompactionThreshold"
     private const val KEY_PENDING_HANDOFF = "pendingHandoffSummary"
@@ -58,6 +65,12 @@ object AutoCompactPrefs {
     private var cachedThresholdPercent: Int = DEFAULT_THRESHOLD_PERCENT
 
     @Volatile
+    private var cachedRoundEnabled: Boolean = DEFAULT_ROUND_ENABLED
+
+    @Volatile
+    private var cachedRoundLimit: Int = DEFAULT_ROUND_LIMIT
+
+    @Volatile
     private var cachedAutoNewSessionEnabled: Boolean = true
 
     @Volatile
@@ -76,6 +89,23 @@ object AutoCompactPrefs {
         cachedEnabled = prefs(context).getBoolean(KEY_ENABLED, true)
         cachedThresholdPercent = prefs(context).getInt(KEY_THRESHOLD, DEFAULT_THRESHOLD_PERCENT)
             .coerceIn(50, 95)
+        val roundPrefs = prefs(context)
+        cachedRoundEnabled = try {
+            roundPrefs.getBoolean(KEY_ROUND_ENABLED, DEFAULT_ROUND_ENABLED)
+        } catch (_: ClassCastException) {
+            roundPrefs.edit().putBoolean(KEY_ROUND_ENABLED, DEFAULT_ROUND_ENABLED).apply()
+            DEFAULT_ROUND_ENABLED
+        }
+        val storedRoundLimit = try {
+            roundPrefs.getInt(KEY_ROUND_LIMIT, DEFAULT_ROUND_LIMIT)
+        } catch (_: ClassCastException) {
+            roundPrefs.edit().putInt(KEY_ROUND_LIMIT, DEFAULT_ROUND_LIMIT).apply()
+            DEFAULT_ROUND_LIMIT
+        }
+        cachedRoundLimit = normalizeRoundLimit(storedRoundLimit)
+        if (cachedRoundLimit != storedRoundLimit) {
+            roundPrefs.edit().putInt(KEY_ROUND_LIMIT, cachedRoundLimit).apply()
+        }
         cachedAutoNewSessionEnabled = prefs(context).getBoolean(KEY_AUTO_NEW_SESSION_ENABLED, true)
         cachedAutoNewSessionThreshold = prefs(context)
             .getInt(KEY_AUTO_NEW_SESSION_THRESHOLD, DEFAULT_AUTO_NEW_SESSION_THRESHOLD)
@@ -86,6 +116,33 @@ object AutoCompactPrefs {
     fun isEnabled(): Boolean = cachedEnabled
 
     fun thresholdPercent(): Int = cachedThresholdPercent.coerceIn(50, 95)
+
+        /** Context-free read. Enabled before [prime], matching the default-on feature. */
+    fun roundEnabled(): Boolean = cachedRoundEnabled
+
+    /**
+     * Per-major-round ceiling, not the point at which compaction should start.
+     * The runtime reserves budget in advance and compacts at a safe boundary.
+     * The configured limit is retained even while round compaction is disabled.
+     */
+    fun roundLimit(): Int = cachedRoundLimit.coerceIn(MIN_ROUND_LIMIT, MAX_ROUND_LIMIT)
+
+    /**
+     * Pure normalization shared by the setter and [prime]. Extracted so the
+     * clamp contract stays verifiable on hosts where Robolectric's native
+     * runtime is unavailable (aarch64 Linux).
+     */
+    fun normalizeRoundLimit(limit: Int): Int = limit.coerceIn(MIN_ROUND_LIMIT, MAX_ROUND_LIMIT)
+
+    fun setRoundEnabled(context: Context, enabled: Boolean) {
+        cachedRoundEnabled = enabled
+        prefs(context).edit().putBoolean(KEY_ROUND_ENABLED, enabled).apply()
+    }
+
+    fun setRoundLimit(context: Context, limit: Int) {
+        cachedRoundLimit = normalizeRoundLimit(limit)
+        prefs(context).edit().putInt(KEY_ROUND_LIMIT, cachedRoundLimit).apply()
+    }
 
     fun autoNewSessionEnabled(): Boolean = cachedAutoNewSessionEnabled
 

@@ -11,6 +11,8 @@ import com.openminis.app.ui.chat.ChatViewModel.CompactAttempt
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -57,6 +59,34 @@ class CompactStageWiringTest {
         model = LLMModel(id = id, displayName = id, provider = "stub"),
         nextHint = "truncate",
     )
+
+    @Test
+    fun `fallback capacity overrides session capacity for summary segmentation`() {
+        assertEquals(8_192, CompactPolicy.effectiveContextWindow(8_192, 128_000))
+        assertEquals(128_000, CompactPolicy.effectiveContextWindow(null, 128_000))
+        assertEquals(128_000, CompactPolicy.effectiveContextWindow(0, 128_000))
+        assertEquals(CompactPolicy.DEFAULT_SUMMARY_CONTEXT_WINDOW, CompactPolicy.effectiveContextWindow(null, null))
+    }
+
+    @Test
+    fun `summary must include current user request rather than repeat carried memory`() {
+        val source = "USER: Deploy hardened proxy configuration\nASSISTANT: " + "verified ".repeat(400)
+        val previous = "Old summary: retained prior notes and setup information."
+        // An exact echo of carried memory adds nothing about this segment.
+        assertFalse(CompactPolicy.isCompactLeafSummaryAcceptable(previous, source, previous))
+        val refreshed = "Deploy hardened proxy configuration was completed and every relevant " +
+            "setting was verified against the running service before handoff."
+        assertTrue(CompactPolicy.isCompactLeafSummaryAcceptable(refreshed, source, previous))
+        assertFalse("a stalled leaf has no state", CompactPolicy.isCompactLeafSummaryAcceptable("ok", source, null))
+        assertFalse(
+            "echoing the transcript is not a summary",
+            CompactPolicy.isCompactLeafSummaryAcceptable("x".repeat(3_000), "x".repeat(3_000), null),
+        )
+        assertTrue(
+            "a tiny segment may honestly summarize in one short sentence",
+            CompactPolicy.isCompactLeafSummaryAcceptable("User asked for the build log.", "USER: show me the log", null),
+        )
+    }
 
     @Test
     fun `no fallback group yields session then session-retry`() {

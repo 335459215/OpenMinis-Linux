@@ -3040,10 +3040,6 @@ class ChatViewModel(
     @Volatile
     internal var compactLeafAttempt: CompactAttempt? = null
 
-    /** Two-shot compact: one leaf call per stage, no in-stage split fan-out. */
-    @Volatile
-    internal var compactAllowSplit = false
-
     /**
      * Should a failed summary attempt be retried by splitting the input in half?
      *
