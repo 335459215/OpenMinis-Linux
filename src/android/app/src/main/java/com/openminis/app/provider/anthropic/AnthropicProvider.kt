@@ -46,6 +46,8 @@ import com.openminis.app.provider.thinking.ThinkingLadder
 import com.openminis.app.provider.thinking.ThinkingRuleResolver
 import com.openminis.app.network.applyAppTrustStore
 import com.openminis.app.auth.applyClaudeCliMimicryHeaders
+import com.openminis.app.data.ClientDisguisePrefs
+import com.openminis.app.provider.disguise.DisguiseClients
 
 class AnthropicProvider(
     private val apiKey: String,
@@ -1107,6 +1109,17 @@ class AnthropicProvider(
         val cleanBase = basePath.trimEnd('/').let {
             if (it.endsWith("/v1")) it.dropLast(3).trimEnd('/') else it
         }
+        // Factory already binds every provider family to its owning channel.
+        // Resolve the opt-in for EACH request: providers are memoized, so a
+        // settings change must not require rebuilding the provider to take effect.
+        // This selects identity headers only; OAuth auth, betas and system-prompt
+        // shaping still depend exclusively on the credential's isOAuth.
+        val channelId = SamplingIdentity.of(this)
+        val useClaudeCliFingerprint = isOAuth || (
+            channelId.isNotBlank() &&
+                ClientDisguisePrefs.clientForChannel(channelId) == DisguiseClients.CLAUDE_CODE.id
+        )
+
         val builder = Request.Builder()
             .url("$cleanBase/v1/messages")
             .post(bodyStr.toRequestBody("application/json".toMediaType()))
@@ -1154,11 +1167,10 @@ class AnthropicProvider(
             builder.header("anthropic-beta", betaFlags.joinToString(","))
         }
 
-        // [GH#423][GH#301] Stainless / CLI fingerprint headers — only on OAuth.
-        // Same definition as the OAuth auth path: one registered client
-        // identity, one version source (ClaudeCliVersion), no second literal
-        // to forget when the backend's model gate moves.
-        if (isOAuth) {
+        // [GH#423][GH#301] One fingerprint/version source for OAuth auth, OAuth
+        // chat and explicitly bound Claude Code channels. Binding an API-key
+        // channel must not silently opt it into OAuth-only API capabilities.
+        if (useClaudeCliFingerprint) {
             builder.applyClaudeCliMimicryHeaders()
         }
 
@@ -1175,14 +1187,13 @@ class AnthropicProvider(
             builder.header("x-api-key", apiKey)
         }
 
-        // [T-provider-custom-user-agent] Applied last so a non-blank override
-        // wins over the OAuth claude-cli UA above. null/blank → branded Minis UA
-        // on the apiKey path, but on OAuth keep the claude-cli fingerprint: the
-        // backend pairs UA + X-Stainless-* and rejects calls whose UA doesn't
-        // match the registered client identity.
+        // [T-provider-custom-user-agent] Explicit non-blank override still wins.
+        // Otherwise retain the complete CLI fingerprint for OAuth AND bound
+        // channels; applying the Minis default here would undo their CLI UA.
+        // Unbound API-key channels retain the branded default.
         builder.applyUserAgentOverride(
             customUserAgent,
-            defaultUserAgent = if (isOAuth) null else com.openminis.app.provider.MinisUserAgent.DEFAULT,
+            defaultUserAgent = if (useClaudeCliFingerprint) null else com.openminis.app.provider.MinisUserAgent.DEFAULT,
         )
         // [GH#221] user headers last, same-name wins; [T-relay-accept-406] Accept sanitized per policy.
         for ((key, value) in AcceptHeaderPolicy.sanitizeChatAccept(extraHeaders)) {

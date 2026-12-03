@@ -56,16 +56,6 @@ object CodexFingerprint {
         appName = "codex-tui",
     )
 
-    /** 官方 docs 与大量抓包里的经典形态。 */
-    val CLI_RS_MACOS_ARM64 = Profile(
-        originator = "codex_cli_rs",
-        osName = "Mac OS",
-        osVersion = "15.5.0",
-        arch = "arm64",
-        terminal = "xterm-256color",
-        appName = "codex_cli_rs",
-    )
-
     val DEFAULT_PROFILE: Profile = CLI_MACOS_ARM64
 
     /**

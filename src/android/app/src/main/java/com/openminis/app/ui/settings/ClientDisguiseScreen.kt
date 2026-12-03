@@ -68,8 +68,7 @@ fun ClientDisguiseScreen(onBack: () -> Unit) {
     // 写操作后 +1，驱动下面的 remember(revision) 重新求值。
     var revision by remember { mutableStateOf(0) }
 
-    // 启动路径目前还没有人调用 ClientDisguisePrefs.prime()，缓存会是空的（界面
-    // 永远显示「关闭」）。这里补一次预热，进屏读到的就是磁盘上的真实配置。
+    // 与启动路径一样预热并迁移旧配置，确保进屏时展示磁盘上的规范客户端和绑定。
     LaunchedEffect(Unit) {
         ClientDisguisePrefs.prime(context)
         revision++
@@ -375,8 +374,8 @@ private fun channelChoicesFor(
     bindings: Map<String, String>,
     selectedClientId: String?,
 ): List<ChannelChoice> {
-    if (selectedClientId == null) return emptyList()
-    val family = DisguiseClients.familyOf(selectedClientId)
+    val client = DisguiseClients.byId(selectedClientId) ?: return emptyList()
+    val family = client.family
     return instances
         .filter { inst ->
             bindings[inst.id] == selectedClientId ||

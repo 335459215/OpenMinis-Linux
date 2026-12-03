@@ -2,6 +2,7 @@ package com.openminis.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.openminis.app.provider.disguise.DisguiseClients
 
 /**
  * [T-client-disguise-app-level] App 级「客户端伪装」配置。
@@ -55,8 +56,18 @@ object ClientDisguisePrefs {
         appContext = context.applicationContext
         val p = prefs(context)
         cachedEnabled = p.getBoolean(KEY_ENABLED, false)
-        cachedClients = p.getStringSet(KEY_CLIENTS, emptySet())?.toSet() ?: emptySet()
-        cachedBindings = parseBindings(p.getString(KEY_BINDINGS, ""))
+        val storedClients = p.getStringSet(KEY_CLIENTS, emptySet())?.toSet() ?: emptySet()
+        val storedBindings = parseBindings(p.getString(KEY_BINDINGS, ""))
+        cachedClients = normalizeClients(storedClients)
+        cachedBindings = normalizeBindings(storedBindings)
+        // 同时迁移选择和绑定：旧 CLI 无损归并，移除的身份不能留在磁盘成为幽灵绑定。
+        // 不依赖总开关或渠道仓库加载状态，也不触碰其他偏好或有效客户端的绑定。
+        if (cachedClients != storedClients || cachedBindings != storedBindings) {
+            p.edit()
+                .putStringSet(KEY_CLIENTS, cachedClients)
+                .putString(KEY_BINDINGS, encodeBindings(cachedBindings))
+                .apply()
+        }
     }
 
     // ── 总开关 ──────────────────────────────────────────────────────────────
@@ -73,13 +84,14 @@ object ClientDisguisePrefs {
     fun enabledClients(): Set<String> = cachedClients
 
     fun setEnabledClients(context: Context, ids: Set<String>) {
-        cachedClients = ids.toSet()
-        prefs(context).edit().putStringSet(KEY_CLIENTS, ids).apply()
+        cachedClients = normalizeClients(ids)
+        prefs(context).edit().putStringSet(KEY_CLIENTS, cachedClients).apply()
     }
 
     fun toggleClient(context: Context, id: String, on: Boolean) {
+        val clientId = DisguiseClients.canonicalId(id) ?: return
         val next = cachedClients.toMutableSet()
-        if (on) next.add(id) else next.remove(id)
+        if (on) next.add(clientId) else next.remove(clientId)
         setEnabledClients(context, next)
     }
 
@@ -93,7 +105,7 @@ object ClientDisguisePrefs {
      */
     fun clientForChannel(channelId: String): String? {
         if (!cachedEnabled) return null
-        return cachedBindings[channelId]
+        return DisguiseClients.canonicalId(cachedBindings[channelId])
     }
 
     /** 不判总开关的原始绑定，UI 画勾要用它（总开关关着时也要显示保留的配置）。 */
@@ -109,8 +121,9 @@ object ClientDisguisePrefs {
      * 只能伪装一种」。
      */
     fun bindChannel(context: Context, channelId: String, clientId: String) {
+        val canonicalId = DisguiseClients.canonicalId(clientId) ?: return
         val next = cachedBindings.toMutableMap()
-        next[channelId] = clientId
+        next[channelId] = canonicalId
         persistBindings(context, next)
     }
 
@@ -126,29 +139,41 @@ object ClientDisguisePrefs {
      * UI 的「选中就是打勾」点一下就走这里。
      */
     fun toggleChannelBinding(context: Context, channelId: String, clientId: String) {
-        if (cachedBindings[channelId] == clientId) {
+        val canonicalId = DisguiseClients.canonicalId(clientId) ?: return
+        if (cachedBindings[channelId] == canonicalId) {
             unbindChannel(context, channelId)
         } else {
-            bindChannel(context, channelId, clientId)
+            bindChannel(context, channelId, canonicalId)
         }
     }
 
     /** 该客户端名下已绑定的渠道。 */
-    fun channelsForClient(clientId: String): List<String> =
-        cachedBindings.filterValues { it == clientId }.keys.toList()
+    fun channelsForClient(clientId: String): List<String> {
+        val canonicalId = DisguiseClients.canonicalId(clientId) ?: return emptyList()
+        return cachedBindings.filterValues { it == canonicalId }.keys.toList()
+    }
 
     /** 清理已经不存在的渠道 / 已取消勾选的客户端，避免配置越积越脏。 */
     fun prune(context: Context, liveChannelIds: Set<String>, liveClientIds: Set<String>) {
+        val clients = normalizeClients(liveClientIds)
         val next = cachedBindings.filter { (ch, cli) ->
-            ch in liveChannelIds && cli in liveClientIds
+            ch in liveChannelIds && cli in clients
         }
         if (next != cachedBindings) persistBindings(context, next)
     }
 
     private fun persistBindings(context: Context, next: Map<String, String>) {
-        cachedBindings = next
-        prefs(context).edit().putString(KEY_BINDINGS, encodeBindings(next)).apply()
+        cachedBindings = normalizeBindings(next)
+        prefs(context).edit().putString(KEY_BINDINGS, encodeBindings(cachedBindings)).apply()
     }
+
+    private fun normalizeClients(ids: Set<String>): Set<String> =
+        ids.mapNotNull { DisguiseClients.canonicalId(it) }.toSet()
+
+    private fun normalizeBindings(bindings: Map<String, String>): Map<String, String> =
+        bindings.mapNotNull { (channelId, clientId) ->
+            DisguiseClients.canonicalId(clientId)?.let { channelId to it }
+        }.toMap()
 
     // ── 序列化 ──────────────────────────────────────────────────────────────
 
@@ -167,9 +192,8 @@ object ClientDisguisePrefs {
     /**
      * [T-client-disguise-app-level] 只写内存缓存，不落盘。
      *
-     * 供 JVM 单元测试驱动真实的 [clientForChannel] 路径：这个模块没有
-     * Robolectric，带 Context 的写入在纯 JVM 测试里用不了，而对着假实现断言
-     * 等于测假实现。生产代码不要调。
+     * 供单元测试驱动真实的 [clientForChannel] 路径；与启动及写入路径使用相同的
+     * 客户端归一化规则。持久化与启动迁移另由 Robolectric 覆盖。生产代码不要调。
      */
     @androidx.annotation.VisibleForTesting
     internal fun setCacheForTest(
@@ -178,7 +202,7 @@ object ClientDisguisePrefs {
         bindings: Map<String, String> = emptyMap(),
     ) {
         cachedEnabled = enabled
-        cachedClients = clients
-        cachedBindings = bindings
+        cachedClients = normalizeClients(clients)
+        cachedBindings = normalizeBindings(bindings)
     }
 }

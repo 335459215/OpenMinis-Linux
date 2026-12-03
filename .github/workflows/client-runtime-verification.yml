@@ -1,0 +1,254 @@
+name: Client runtime verification
+
+# Isolated verification only: a verify branch must not enter android-apk.yml's
+# dev/tag publishing path. This workflow never calls a publishing workflow.
+on:
+  push:
+    branches: ['verify/client-runtime-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-runtime-verification-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: '17'
+  # Current compileSdk is 36; retain 34/35 for existing Android test fixtures.
+  ANDROID_PLATFORM: android-36
+  ANDROID_BUILD_TOOLS: '35.0.0'
+  ANDROID_CMDLINE_TOOLS: '11076708'
+  ANDROID_NDK: '29.0.14206865'
+  ANDROID_CMAKE: '3.22.1'
+
+jobs:
+  verify:
+    name: Targeted JVM tests / arm64 debug APK
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout verification source
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Python for verification helpers
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          # Helpers below use only the standard library; no pip packages needed.
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: ${{ env.ANDROID_CMDLINE_TOOLS }}
+          packages: >-
+            platforms;android-34 platforms;android-35
+            platforms;${{ env.ANDROID_PLATFORM }}
+            build-tools;${{ env.ANDROID_BUILD_TOOLS }}
+            ndk;${{ env.ANDROID_NDK }} cmake;${{ env.ANDROID_CMAKE }}
+
+      - name: Cache Gradle dependencies and wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: client-runtime-gradle-${{ runner.os }}-${{ hashFiles('src/android/**/*.gradle*', 'src/android/gradle/**/*.toml', 'src/android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: client-runtime-gradle-${{ runner.os }}-
+
+      - name: Prepare isolated debug build configuration
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          root = Path('src/android')
+          app = (root / 'app/build.gradle.kts').read_text()
+          assert re.search(r'compileSdk\s*=\s*36\b', app), 'Update the verification SDK pin'
+          assert f'ndkVersion = "{os.environ["ANDROID_NDK"]}"' in app, 'Update the verification NDK pin'
+          props = (root / 'gradle/wrapper/gradle-wrapper.properties').read_text()
+          version = re.search(r'gradle-([0-9.]+)-bin\.zip', props)
+          assert version, 'Cannot identify the project wrapper distribution'
+          print(f'Using project Gradle wrapper {version[1]} (no independent Gradle override)')
+          PY
+          # app/build.gradle.kts disables debug in beforeVariants. Register our
+          # afterEvaluate hook BEFORE AGP registers its own variant-creation
+          # hook: it runs after the app script and appends the final debug-enable
+          # callback before AGP creates variants. No tracked build file is patched.
+          # Only debug tasks run, so debug/release KSP never race on Room schemas.
+          cat > "$RUNNER_TEMP/client-runtime.init.gradle" <<'GROOVY'
+          gradle.beforeProject { project ->
+              if (project.path == ':app') {
+                  project.afterEvaluate {
+                      def components = project.extensions.getByName('androidComponents')
+                      components.beforeVariants(
+                          components.selector().withBuildType('debug'),
+                          { variant -> variant.enable = true } as org.gradle.api.Action
+                      )
+                      project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+                          maxParallelForks = 1
+                          maxHeapSize = '1g'
+                      }
+                  }
+              }
+          }
+          GROOVY
+          cat > "$RUNNER_TEMP/client-runtime-gradle" <<'BASH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          # Use the checked-in wrapper (currently 8.11.1), not a mismatched 8.13.
+          # Ubuntu x86_64 uses AGP's Maven aapt2; no ARM-host aapt2 override.
+          # Override phone-only JDK paths and avoid two large concurrent JVMs.
+          exec bash ./gradlew \
+            --init-script "$RUNNER_TEMP/client-runtime.init.gradle" \
+            --no-daemon --no-configuration-cache --no-parallel --max-workers=2 \
+            '-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8' \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            "-Porg.gradle.java.installations.paths=$JAVA_HOME" \
+            -Pminis.skipRootfsAssetGuard=true \
+            --stacktrace --console=plain "$@"
+          BASH
+          chmod +x "$RUNNER_TEMP/client-runtime-gradle"
+          # Keep the project's ordinary debug behavior, including debug-only
+          # skill assets. Do not use minis.uiTests or turn BuildConfig.DEBUG off.
+          bash scripts/gen_debug_skill_android.sh
+
+      - name: Warm project Gradle wrapper
+        working-directory: src/android
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if bash ./gradlew --version; then
+              exit 0
+            fi
+            echo "Wrapper download attempt $attempt failed"
+          done
+          exit 1
+
+      - name: Prepare required native build inputs
+        run: |
+          set -euo pipefail
+          bash scripts/ci/ensure-build-tools.sh curl tar unzip make gawk sed file python3 cmake ninja g++ git
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_NDK_ROOT" >> "$GITHUB_ENV"
+          # Only PRoot is needed; do not fetch the iOS submodule or build Go/rclone.
+          git submodule update --init --depth 1 deps/proot
+          bash deps/build_proot.sh 2>&1 | tee "$RUNNER_TEMP/client-runtime-proot.log"
+          # CMakeLists.txt requires aarch64 libunwind.a, absent from stock NDK r29.
+          # Existing helper sparse-checks out only the required LLVM source trees.
+          LLVM_SRC="$RUNNER_TEMP/client-runtime-llvm" \
+            bash scripts/build_libunwind_aarch64.sh "$ANDROID_NDK_HOME" \
+            2>&1 | tee "$RUNNER_TEMP/client-runtime-libunwind.log"
+          # Missing rclone.aar deliberately uses the existing src/rcloneStub.
+          # Rootfs/full sandbox assets are NOT fetched: the guard bypass above
+          # makes this a verification APK, not a complete fresh-install sandbox.
+
+      - name: Run targeted debug unit tests
+        id: unit_tests
+        working-directory: src/android
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/client-runtime-gradle" :app:testDebugUnitTest \
+            --tests '*ClientDisguise*' \
+            --tests '*AnthropicClientDisguise*' \
+            --tests '*RoundCompactPolicy*' \
+            --tests '*RoundCompactRuntime*' \
+            --tests '*ProviderKeyGate*' \
+            --tests '*LLMProviderGateFlow*' \
+            --tests '*SubAgentRequestFlow*' \
+            --tests '*CompactHandoffRetention*' \
+            --tests '*SubAgentHistoryCompactor*' \
+            --tests '*Disguise*' \
+            --tests '*Compact*' \
+            --tests '*SubAgent*' \
+            --tests '*AnthropicProviderTest' \
+            --tests '*HistoryDigestTest' \
+            2>&1 | tee "$RUNNER_TEMP/client-runtime-unit-tests.log"
+
+      - name: Require results for every requested test family
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+
+          required = (
+              'ClientDisguise', 'AnthropicClientDisguise', 'RoundCompactPolicy',
+              'RoundCompactRuntime', 'ProviderKeyGate', 'LLMProviderGateFlow',
+              'SubAgentRequestFlow', 'CompactHandoffRetention', 'SubAgentHistoryCompactor',
+          )
+          classes = {
+              case.attrib.get('classname', '').rsplit('.', 1)[-1]
+              for report in Path('src/android/app/build/test-results/testDebugUnitTest').glob('TEST-*.xml')
+              for case in ET.parse(report).iter('testcase')
+              if case.find('skipped') is None
+          }
+          missing = [name for name in required if not any(c.startswith(name) for c in classes)]
+          if missing:
+              raise SystemExit('Missing executed test families: ' + ', '.join(missing))
+          print(f'All {len(required)} requested families ran; {len(classes)} test classes reported')
+          PY
+
+      - name: Assemble arm64 debug verification APK
+        working-directory: src/android
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/client-runtime-gradle" :app:assembleDebug \
+            2>&1 | tee "$RUNNER_TEMP/client-runtime-assemble.log"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/apksigner" verify --verbose "$apk" \
+            2>&1 | tee "$RUNNER_TEMP/client-runtime-apk-signature.log"
+          "$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS/aapt" dump badging "$apk" \
+            | tee "$RUNNER_TEMP/client-runtime-apk-metadata.log"
+          grep -q '^application-debuggable' "$RUNNER_TEMP/client-runtime-apk-metadata.log"
+          grep -q "^native-code: 'arm64-v8a'$" "$RUNNER_TEMP/client-runtime-apk-metadata.log"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-runtime-debug-arm64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: src/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Upload test reports and diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-runtime-reports-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            src/android/app/build/reports/tests/testDebugUnitTest/
+            src/android/app/build/test-results/testDebugUnitTest/
+            ${{ runner.temp }}/client-runtime-*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Explain verification APK limitations
+        if: always()
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<'SUMMARY'
+          ## Client runtime verification (not a release)
+          - Ordinary debuggable, debug-signed arm64 APK; existing DEBUG-gated behavior is retained.
+          - Same application ID as the normal app: it cannot update an install signed by a different key. Use a disposable test device/profile and do not uninstall a data-bearing install merely to bypass a signature mismatch.
+          - No full rootfs is bundled, so a fresh sandbox cannot initialize. rclone uses the existing stub when its AAR is absent; other optional sandbox assets are not hydrated.
+          - APK signature/ABI checks and JVM tests do not prove installation, on-device startup, real-provider behavior, or release/R8 behavior.
+          - No release task, keystore secret, tag, or GitHub Release is used. Check individual step results and uploaded reports for the actual outcome.
+          SUMMARY

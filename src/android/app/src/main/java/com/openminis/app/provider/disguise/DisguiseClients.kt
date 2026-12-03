@@ -39,13 +39,6 @@ object DisguiseClients {
         family = DisguiseClient.Family.OPENAI,
     )
 
-    val CODEX_CLI_RS = DisguiseClient(
-        id = "codex-cli-rs",
-        displayName = "Codex CLI (codex_cli_rs)",
-        subtitle = "codex_cli_rs · legacy UA prefix",
-        family = DisguiseClient.Family.OPENAI,
-    )
-
     val CODEX_DESKTOP = DisguiseClient(
         id = "codex-desktop",
         displayName = "Codex Desktop",
@@ -60,23 +53,20 @@ object DisguiseClients {
         family = DisguiseClient.Family.ANTHROPIC,
     )
 
-    val OPENCODE = DisguiseClient(
-        id = "opencode",
-        displayName = "opencode",
-        subtitle = "opencode · third-party OSS client",
-        family = DisguiseClient.Family.OPENAI,
-    )
-
     /** 多选抽屉按这个顺序展示。 */
     val ALL: List<DisguiseClient> = listOf(
         CODEX_CLI,
-        CODEX_CLI_RS,
         CODEX_DESKTOP,
         CLAUDE_CODE,
-        OPENCODE,
     )
 
-    fun byId(id: String?): DisguiseClient? = ALL.firstOrNull { it.id == id }
+    /** 旧 CLI 配置归并到当前 CLI；移除或未知身份不再接受，也不能恢复绑定。 */
+    fun canonicalId(id: String?): String? = when (id) {
+        "codex-cli-rs" -> CODEX_CLI.id
+        else -> ALL.firstOrNull { it.id == id }?.id
+    }
+
+    fun byId(id: String?): DisguiseClient? = ALL.firstOrNull { it.id == canonicalId(id) }
 
     /** 右抽屉里能绑给该客户端的渠道家族。 */
     fun familyOf(id: String?): DisguiseClient.Family =
@@ -86,9 +76,8 @@ object DisguiseClients {
      * 把 [DisguiseClient] 映射到 Codex 画像。非 Codex 客户端返回 null ——
      * OpenAI 路径只认 Codex 画像，别的一律不改头。
      */
-    fun codexProfileFor(clientId: String?): CodexFingerprint.Profile? = when (clientId) {
-        CODEX_CLI.id, OPENCODE.id -> CodexFingerprint.CLI_MACOS_ARM64
-        CODEX_CLI_RS.id -> CodexFingerprint.CLI_RS_MACOS_ARM64
+    fun codexProfileFor(clientId: String?): CodexFingerprint.Profile? = when (canonicalId(clientId)) {
+        CODEX_CLI.id -> CodexFingerprint.CLI_MACOS_ARM64
         CODEX_DESKTOP.id -> CodexFingerprint.DESKTOP_MACOS_ARM64
         else -> null
     }
