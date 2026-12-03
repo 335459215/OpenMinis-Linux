@@ -1,22 +1,20 @@
 package com.openminis.app.provider
 
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
+import java.util.ArrayDeque
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 
 /**
- * One in-flight HTTP call per rate-limit **bucket**:
+ * Bounded in-flight HTTP calls per rate-limit **bucket**:
  * `(relay host, credential fingerprint, model id)`.
  *
- * Relays typically shard the token bucket by model name, but the same model
- * name on **different keys** is a different bucket (another account / another
- * channel pool). Same key + same model still queues so title/compact/sub-agent
- * cannot stampede one window.
+ * Capacity follows the user's multi-agent concurrency setting (default 3,
+ * hard cap 8), including for teammates sharing the same model and credential.
+ * Different hosts, credentials and models have independent capacity.
  *
  * The permit is held only for a single HTTP stream/request. The agent tool
  * loop runs *after* the stream completes, so nested spawn_agent calls cannot
@@ -26,12 +24,50 @@ import kotlin.coroutines.coroutineContext
  * OpenAIProvider.sendMessageClamped → streamMessage cannot self-deadlock.
  */
 object ProviderKeyGate {
-    const val DEFAULT_PERMITS = 1
+    const val DEFAULT_PERMITS = 3
+    const val MAX_PERMITS = 8
 
-    /** [T-provider-keygate-bounded] Cap on live rate-limit buckets. */
+    /** [T-provider-keygate-bounded] Soft cap; busy / queued buckets stay live. */
     private const val MAX_GATES = 256
 
-    private val gates = ConcurrentHashMap<String, Semaphore>()
+    // Lookup, admission, cancellation, resizing and eviction share this lock.
+    // In particular an idle bucket cannot be evicted between lookup and acquire.
+    private val lock = Any()
+    private var permits = DEFAULT_PERMITS
+    private val gates = mutableMapOf<String, Bucket>()
+
+    private class Bucket {
+        var inFlight = 0
+        val waiters = ArrayDeque<Waiter>()
+    }
+
+    private class Waiter {
+        val ready = CompletableDeferred<Unit>()
+        var granted = false // Read / written only under lock, even on cancellation.
+    }
+
+    /**
+     * Apply startup prefs / setting changes to the EXISTING buckets, not a new
+     * semaphore generation. Increases admit FIFO waiters immediately; decreases
+     * leave running requests alone and admit nothing until below the new limit.
+     */
+    fun setMaxConcurrent(value: Int) {
+        val ready = synchronized(lock) {
+            permits = value.coerceIn(1, MAX_PERMITS)
+            gates.values.flatMap { admit(it) }
+        }
+        ready.forEach { it.ready.complete(Unit) }
+    }
+
+    /** Caller holds [lock]. Reservations count as in-flight before resumption. */
+    private fun admit(bucket: Bucket): List<Waiter> = buildList {
+        while (bucket.inFlight < permits && bucket.waiters.isNotEmpty()) {
+            val waiter = bucket.waiters.removeFirst()
+            waiter.granted = true
+            bucket.inFlight++
+            add(waiter)
+        }
+    }
 
     private class HeldKeys(val keys: Set<String>) : AbstractCoroutineContextElement(HeldKeys) {
         companion object Key : CoroutineContext.Key<HeldKeys>
@@ -88,47 +124,48 @@ object ProviderKeyGate {
     }
 
     /**
-     * Run [block] with this bucket's single permit.
+     * Run [block] with one permit. Queue time has deliberately no timeout; the
+     * caller arms its stream watchdog only AFTER admission.
      *
-     * Reentrancy: a nested call on the SAME coroutine and key passes through
-     * (tracked via [HeldKeys]). CONSTRAINT: do not `launch` a child coroutine
-     * inside [block] that acquires the same key — children do not inherit
-     * [HeldKeys], so the child would wait on a permit the suspended parent
-     * never releases, and acquisition has deliberately no timeout (a stream
-     * can legitimately hold the permit for minutes).
+     * Nested same-key calls pass through using the inherited [HeldKeys] context
+     * (also across channelFlow / withContext used by the provider pipeline).
+     * This context is for wrappers of ONE request, not independent requests:
+     * never launch independent same-key work from inside a held block.
      */
     suspend fun <T> withPermit(key: String, block: suspend () -> T): T {
         if (key.isBlank()) return block()
         val held = coroutineContext[HeldKeys]?.keys
         if (held != null && key in held) return block()
-        // [T-provider-keygate-bounded] Bucket keys contain the credential
-        // fingerprint, and every OAuth silent refresh mints a new token → a
-        // new fingerprint → a fresh batch of host×model buckets. Without a
-        // bound, the map grew monotonically for the life of the process.
-        //
-        // Eviction removes IDLE buckets only (full permits, no queue): a
-        // blanket clear() while permits are held would hand a concurrent
-        // same-bucket caller a fresh semaphore and bypass the serialization
-        // this gate exists for. If every bucket is busy the map temporarily
-        // exceeds the cap instead — that overshoot is bounded by the number
-        // of concurrently in-flight requests, and the next call reclaims the
-        // idle entries.
-        if (gates.size >= MAX_GATES) {
-            val iter = gates.entries.iterator()
-            while (iter.hasNext() && gates.size > MAX_GATES / 2) {
-                val e = iter.next()
-                // Idle = every permit available. The kotlinx Semaphore exposes
-                // no waiter count, but with permits=1 a released permit is
-                // handed straight to a queued waiter, so full availability
-                // means no holder and no queue.
-                if (e.key != key && e.value.availablePermits >= DEFAULT_PERMITS) iter.remove()
+        val waiter = Waiter()
+        val (bucket, ready) = synchronized(lock) {
+            // Idle-only eviction under the SAME lock as lookup + reservation.
+            // Holders and waiters pin their bucket, even above the soft cap.
+            if (gates.size >= MAX_GATES) {
+                val iter = gates.entries.iterator()
+                while (iter.hasNext() && gates.size > MAX_GATES / 2) {
+                    val entry = iter.next()
+                    if (entry.key != key && entry.value.inFlight == 0 &&
+                        entry.value.waiters.isEmpty()
+                    ) iter.remove()
+                }
             }
+            val bucket = gates.getOrPut(key) { Bucket() }
+            bucket.waiters.addLast(waiter)
+            bucket to admit(bucket)
         }
-        val sem = gates.getOrPut(key) { Semaphore(DEFAULT_PERMITS) }
-        return sem.withPermit {
-            withContext(HeldKeys((held ?: emptySet()) + key)) {
-                block()
+        try {
+            // Never resume user code under the registry lock.
+            ready.forEach { it.ready.complete(Unit) }
+            waiter.ready.await()
+            return withContext(HeldKeys((held ?: emptySet()) + key)) { block() }
+        } finally {
+            val next = synchronized(lock) {
+                // Also covers cancellation AFTER reservation but BEFORE await
+                // resumes: that reservation must be returned exactly once.
+                if (waiter.granted) bucket.inFlight-- else bucket.waiters.remove(waiter)
+                admit(bucket)
             }
+            next.forEach { it.ready.complete(Unit) }
         }
     }
 }

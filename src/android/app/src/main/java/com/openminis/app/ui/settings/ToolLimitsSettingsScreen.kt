@@ -59,8 +59,16 @@ fun ToolLimitsSettingsScreen(onBack: () -> Unit) {
                 checked = automatic,
                 onCheckedChange = ToolLimitPrefs::setAutoConcurrency,
             )
-            LimitStepper(stringResource(R.string.execution_heavy), heavy.toString(),
-                heavy, 1, 4, 1, ToolLimitPrefs::setHeavyConcurrency, false)
+            LimitStepper(
+                stringResource(R.string.execution_heavy),
+                heavy.toString(),
+                heavy,
+                ToolLimitPrefs.MIN_HEAVY_CONCURRENCY,
+                ToolLimitPrefs.MAX_HEAVY_CONCURRENCY,
+                1,
+                ToolLimitPrefs::setHeavyConcurrency,
+                false,
+            )
         }
         SettingsSection {
             SettingsRow(title = stringResource(R.string.execution_queue), onClick = { advanced = !advanced })

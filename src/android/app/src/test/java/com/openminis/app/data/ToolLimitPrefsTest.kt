@@ -1,6 +1,7 @@
 package com.openminis.app.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ToolLimitPrefsTest {
@@ -46,5 +47,25 @@ class ToolLimitPrefsTest {
         assertEquals(ToolLimitPrefs.DEFAULT_SHELL_TIMEOUT_SEC, ToolLimitPrefs.resolveShellTimeoutSec(null))
         assertEquals(30, ToolLimitPrefs.resolveShellTimeoutSec(30))
         assertEquals(ToolLimitPrefs.DEFAULT_SHELL_TIMEOUT_SEC, ToolLimitPrefs.resolveShellTimeoutSec(9_000))
+    }
+
+    /**
+     * [T-heavy-concurrency-default] The heavy lane used to ship with a default
+     * of 1, which capped the memory-adaptive limit at one permit and serialized
+     * every non-read-only command across all chats and sub-agent lanes. The
+     * default must now allow parallel heavy work, the ceiling must match the
+     * total command ceiling, and unprimed reads must not throw.
+     */
+    @Test
+    fun heavyConcurrencyDefaultsToParallelAndClampsToTotalLane() {
+        assertEquals(4, ToolLimitPrefs.DEFAULT_HEAVY_CONCURRENCY)
+        assertEquals(ToolLimitPrefs.DEFAULT_HEAVY_CONCURRENCY, ToolLimitPrefs.heavyConcurrency())
+        assertEquals(8, ToolLimitPrefs.MAX_HEAVY_CONCURRENCY)
+        assertEquals(1, ToolLimitPrefs.MIN_HEAVY_CONCURRENCY)
+        // The heavy lane may never out-grow the total command lane.
+        assertTrue(ToolLimitPrefs.MAX_HEAVY_CONCURRENCY <= 8)
+        // Auto-concurrency is the default path, and it now has room above 1.
+        assertTrue(ToolLimitPrefs.autoConcurrency())
+        assertTrue(ToolLimitPrefs.DEFAULT_HEAVY_CONCURRENCY > 1)
     }
 }
