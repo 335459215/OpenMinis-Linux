@@ -88,7 +88,7 @@ class SubAgentRequestFlowTest {
             }.collect { }
             throw AssertionError("expected watchdog to reject delayed content")
         } catch (e: com.openminis.app.data.model.LLMError.TransientError) {
-            assertEquals("waiting for first content", e.message)
+            assertEquals("waiting for first content", e.detail)
         }
         assertEquals(0, emissions.get())
     }
