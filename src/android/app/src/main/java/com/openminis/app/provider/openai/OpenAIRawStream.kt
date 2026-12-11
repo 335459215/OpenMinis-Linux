@@ -26,34 +26,35 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 
 /**
- * [T-android-stale-conn-retry-hang] Streaming time-to-first-byte
- * budget: response HEADERS must arrive within this window. Does NOT
- * bound the SSE body — a flowing stream stays unlimited.
+ * [T-android-stale-conn-retry-hang] Streaming time-to-first-byte budget:
+ * response HEADERS must arrive within this window. Does NOT bound the SSE body —
+ * a flowing stream stays unlimited.
  *
- * [T-android-ttfb-upload-split / #188] This window now starts at
- * `requestBodyEnd` (upload complete), NOT at call start — a large
- * multimodal body over a slow proxy could burn the whole budget just
- * uploading, so a healthy-but-slow server looked like a dead
- * connection. See [STREAM_UPLOAD_CAP_MS] for the upload-phase bound.
+ * [T-android-ttfb-upload-split / #188] The window starts at `requestBodyEnd`
+ * (upload complete), NOT at call start: a large multimodal body over a slow
+ * proxy could burn the whole budget just uploading, so a healthy-but-slow server
+ * looked dead. See [STREAM_UPLOAD_CAP_MS] for the upload-phase bound.
  *
- * Raised 30s -> 120s (user report, TG soyo): complex agent turns,
- * locally-hosted large models, and slow relay endpoints can legitimately
- * take well over 30s to emit the first response header, and the old
- * budget cancelled those healthy requests as false timeouts. readTimeout
- * is 600s, so 120s stays comfortably inside it while still catching a
- * genuinely dead connection.
+ * Raised 30s -> 120s (user report, TG soyo): complex agent turns, locally-hosted
+ * large models and slow relays legitimately take well over 30s to emit the first
+ * header, and the old budget cancelled those as false timeouts. readTimeout is
+ * 600s, so 120s stays inside it while still catching a genuinely dead connection.
+ *
+ * [T-sse-idle-timeout] Only the DEFAULT now: the live budget comes from
+ * `OpenAIProvider.responseIdleTimeoutSec`, filled by ProviderFactory from
+ * [com.openminis.app.provider.ResponseIdleTimeoutSetting].
  */
 private const val STREAM_TTFB_TIMEOUT_MS = 120_000L
 
 /**
- * [T-android-ttfb-upload-split / #188] Overall ceiling for the UPLOAD
- * phase (call start → requestBodyEnd). Keeps the watchdog effective if
- * the body upload itself wedges (writeTimeout is 30s per write op, but a
- * trickling proxy can dribble bytes forever without tripping it). Chosen
- * generous so a legitimately large body over a slow link isn't cut off:
- * the writeTimeout(30s) already bounds a fully-stalled socket; this only
- * catches the slow-but-never-idle case. Once upload completes the tighter
- * [STREAM_TTFB_TIMEOUT_MS] takes over.
+ * [T-android-ttfb-upload-split / #188] Overall ceiling for the UPLOAD phase
+ * (call start → requestBodyEnd), so the watchdog still fires if the upload
+ * itself wedges: writeTimeout is 30s per write op, but a trickling proxy can
+ * dribble bytes forever without tripping it. Generous on purpose — a
+ * legitimately large body over a slow link must not be cut off, and the
+ * writeTimeout already bounds a fully-stalled socket; this only catches the
+ * slow-but-never-idle case. Once upload completes, [STREAM_TTFB_TIMEOUT_MS]
+ * takes over.
  */
 private const val STREAM_UPLOAD_CAP_MS = 120_000L
 
@@ -68,19 +69,17 @@ internal fun OpenAIProvider.rawStreamMessage(
         extraHeaders: Map<String, String> = emptyMap(),
     ): Flow<LLMStreamChunk> = callbackFlow {
         val body = if (isCodexImageModel) {
-            // [T-gpt-image2-codex-backend-route-android] gpt-image-2 on an
-            // OpenAI OAuth (Codex) instance goes through the Codex backend
-            // image_generation tool (chatgpt.com/backend-api/codex/responses),
-            // NOT the public Images API — that token lacks
+            // [T-gpt-image2-codex-backend-route-android] gpt-image-2 on an OpenAI
+            // OAuth (Codex) instance goes through the Codex backend
+            // image_generation tool, NOT the public Images API — that token lacks
             // api.model.images.request and the API 401s with "Missing scopes"
-            // (codex_oauth_image_generation_summary.md §11.1; iOS 2dd35a14).
-            // Route selected purely by isCodexImageModel — codexAccountId is
-            // optional (its absence doesn't 401; the absence check was the iOS
-            // fall-through bug). Android has no Images-API path at all, so an
-            // OAuth gpt-image-2 request can never reach /v1/images/generations.
-            //
-            // Special image-generation body — not Chat Completions, not the
-            // normal Responses tool shape.
+            // (codex_oauth_image_generation_summary.md §11.1; iOS 2dd35a14). Route
+            // chosen purely by isCodexImageModel: codexAccountId is optional (its
+            // absence doesn't 401; that check was the iOS fall-through bug).
+            // Android has no Images-API path, so an OAuth gpt-image-2 request can
+            // never reach /v1/images/generations. The body below is the special
+            // image-generation shape — not Chat Completions, not a normal Responses
+            // tool call.
             com.openminis.app.logging.AppLogger.info(
                 "OpenAIProvider",
                 "[ModelUseRoute] gpt-image-2 → route=codex-backend " +
@@ -97,17 +96,15 @@ internal fun OpenAIProvider.rawStreamMessage(
                 temperature = temperature,
             )
         }
-        // T302: serialize the request body exactly once. Pre-T302 we called
-        // body.toString() three times per request (debug log + OAuth byte
-        // build + non-OAuth RequestBody), each materialising a fresh 30+ MB
-        // string for long agent loops with heavy tool outputs. Stacked, that
-        // pushed memory-tight devices (HONOR PTP-AN00) past the OOM line.
-        // [T-android-mem-probe-trust] Bracket the serialisation itself. The
-        // 2026-08-15 field log recorded `bodyLen=2342987` on the request before
-        // a process death but nothing about its memory cost, so "did building
-        // this body kill us?" could not be answered from the log. We measure
-        // around the call and report the realised length, so an OOM thrown here
-        // now arrives with an attributed stack instead of anonymously.
+        // T302: serialize the body exactly once. Pre-T302 we called body.toString()
+        // three times per request (debug log + OAuth byte build + non-OAuth
+        // RequestBody), each materialising a fresh 30+ MB string for long agent
+        // loops with heavy tool outputs; stacked, that pushed memory-tight devices
+        // (HONOR PTP-AN00) past the OOM line. [T-android-mem-probe-trust] Bracket
+        // the serialisation itself: the 2026-08-15 field log recorded
+        // `bodyLen=2342987` before a process death but nothing about its memory
+        // cost, so "did building this body kill us?" was unanswerable; measuring
+        // around the call lets an OOM here arrive with an attributed stack.
         val memBefore = com.openminis.app.diagnostics.MemorySnapshot.capture()
         val serStartNs = System.nanoTime()
         val bodyStr = try {
@@ -169,24 +166,33 @@ internal fun OpenAIProvider.rawStreamMessage(
         // watchdog below can (a) start the TTFB clock only after upload and
         // (b) evict THIS ONE connection on timeout.
         val watchState = CallWatchState()
-        val call = client.newCall(request.newBuilder().tag(CallWatchState::class.java, watchState).build())
+        // [T-sse-idle-timeout] Idle budget from the provider detail page; the
+        // helper raises the socket read timeout when it exceeds the client's.
+        val callClient = com.openminis.app.provider.ResponseIdleTimeoutSetting.streamingClient(
+            client, usesChatCompletionsAPI, responseIdleTimeoutSec,
+        )
+        val call = callClient.newCall(request.newBuilder().tag(CallWatchState::class.java, watchState).build())
         // Cancel at cancellation onset: completion waits for blocking reads.
         val stopHook = call.cancelOnCancellation(
             kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job],
         )
         try {
-        // [T-android-stale-conn-retry-hang] Time-to-first-byte watchdog: a
-        // request written into a dead pooled h2 tunnel produces NO further
-        // events until the 600s read timeout — the UI showed "thinking" forever.
-        // [T-android-ttfb-upload-split / #188] The window is split in two so
-        // slow-but-healthy uploads aren't mistaken for a dead connection:
-        //   1. UPLOAD phase (call start → requestBodyEnd): loose
-        //      STREAM_UPLOAD_CAP_MS (writeTimeout(30s) catches a full stall).
-        //   2. TTFB phase (requestBodyEnd → headers): tight
-        //      STREAM_TTFB_TIMEOUT_MS, measured FROM upload completion.
-        // On timeout: cancel + evict JUST this connection (no evictAll) so the
-        // auto-retry gets a fresh one. After headers, a flowing SSE stream has
-        // NO total-duration limit, as before.
+        // [T-android-ttfb-upload-split / #188] Two-phase watchdog so a
+        // slow-but-healthy upload is not read as dead: UPLOAD (call start →
+        // requestBodyEnd) gets the loose STREAM_UPLOAD_CAP_MS, TTFB (requestBodyEnd
+        // → headers) the tight budget measured from upload completion. On timeout:
+        // cancel and evict JUST this connection (never evictAll) so the retry gets
+        // a fresh one. After headers a flowing SSE stream has no total-duration
+        // limit.
+        // [T-sse-idle-timeout] TTFB budget per instance (Settings › provider ›
+        // Response idle timeout) so a local model prefilling a long context is not
+        // read as dead; default = the old constant. Responses API keeps the
+        // constant — the setting is not offered there.
+        val ttfbBudgetMs = if (usesChatCompletionsAPI) {
+            responseIdleTimeoutSec.coerceAtLeast(1) * 1_000L
+        } else {
+            STREAM_TTFB_TIMEOUT_MS
+        }
         val ttfbTimedOut = java.util.concurrent.atomic.AtomicBoolean(false)
         val headersArrived = java.util.concurrent.atomic.AtomicBoolean(false)
         val callStartNanos = System.nanoTime()
@@ -201,15 +207,15 @@ internal fun OpenAIProvider.rawStreamMessage(
                     val elapsedMs = (nowNanos - callStartNanos) / 1_000_000L
                     if (elapsedMs >= STREAM_UPLOAD_CAP_MS) { timedOutPhase = "upload"; break }
                 } else {
-                    // Upload finished — tight TTFB budget measured from that point.
+                    // Upload finished — TTFB budget measured from that point.
                     val sinceUploadMs = (nowNanos - uploadDoneAt) / 1_000_000L
-                    if (sinceUploadMs >= STREAM_TTFB_TIMEOUT_MS) { timedOutPhase = "ttfb"; break }
+                    if (sinceUploadMs >= ttfbBudgetMs) { timedOutPhase = "ttfb"; break }
                 }
                 delay(pollMs)
             }
             if (timedOutPhase != null && !headersArrived.get()) { // [T-android-ttfb-race] re-checked here
                 ttfbTimedOut.set(true)
-                val budgetS = if (timedOutPhase == "ttfb") STREAM_TTFB_TIMEOUT_MS / 1000 else STREAM_UPLOAD_CAP_MS / 1000
+                val budgetS = if (timedOutPhase == "ttfb") ttfbBudgetMs / 1000 else STREAM_UPLOAD_CAP_MS / 1000
                 com.openminis.app.logging.AppLogger.warning(
                     "OpenAIProvider",
                     "[T-android-ttfb-upload-split] no response headers ($timedOutPhase phase, ${budgetS}s) — cancelling call + evicting connection (stale pooled connection?)",
@@ -230,7 +236,7 @@ internal fun OpenAIProvider.rawStreamMessage(
         } catch (e: IOException) {
             if (ttfbTimedOut.get()) {
                 throw LLMError.TransientError(
-                    "no response from server (${STREAM_TTFB_TIMEOUT_MS / 1000}s TTFB) — check network/proxy",
+                    "no response from server (${ttfbBudgetMs / 1000}s TTFB) — check network/proxy",
                 )
             }
             throw e
@@ -301,22 +307,17 @@ internal fun OpenAIProvider.rawStreamMessage(
             )
         }
 
-        // Some compatible gateways ignore `stream=true` and return regular
-        // Chat Completions JSON. Parse it instead of feeding JSON to the SSE
-        // parser and misclassifying the response as silently empty.
+        // Some compatible gateways ignore `stream=true` and return regular Chat
+        // Completions JSON; parse that instead of feeding JSON to the SSE parser.
         //
-        // [T-stream-content-type-sniff] The Content-Type header alone cannot
-        // make that call. Relays fronted by a proxy that hides or rewrites the
-        // header answer `application/json` while streaming perfectly good SSE
-        // (`data: {…}` lines) — measured 6/6 on one public gateway. Trusting the
-        // header sent that body into JSONObject(), whose tokenizer reads the
-        // bare word `data` and dies with "Value data of type java.lang.String
-        // cannot be converted to JSONObject", which escaped the agent loop as a
-        // raw JSONException. So: sniff the body, and only take the JSON path
-        // when the header AND the bytes both say JSON.
-        //
-        // The peeked bytes are pushed back, so the SSE path below still streams
-        // incrementally instead of buffering the whole response.
+        // [T-stream-content-type-sniff] The header alone cannot make that call:
+        // relays behind a proxy that hides it answer `application/json` while
+        // streaming good SSE (measured 6/6 on one public gateway), and trusting it
+        // sent SSE into JSONObject() — "Value data of type java.lang.String cannot
+        // be converted to JSONObject" escaped the agent loop as a raw
+        // JSONException. Sniff the body, take the JSON path only when the header
+        // AND the bytes agree, and push the peeked bytes back so the SSE path
+        // still streams incrementally.
         val responseContentType = response.header("Content-Type").orEmpty().lowercase()
         val pushback = response.body?.byteStream()
             ?.let { java.io.PushbackInputStream(it, SNIFF_BYTES) }
@@ -696,7 +697,15 @@ internal fun OpenAIProvider.rawStreamMessage(
                                     combined, acc.name, args,
                                     rawArgs = argsStr.takeIf { parsed == null && it.isNotBlank() },
                                 ))
-                            } else if (android.util.Log.isLoggable("ToolChain[Provider]", android.util.Log.VERBOSE)) android.util.Log.d("ToolChain[Provider]", "output_item.done type=$itemType id=${item.optString("id", "")} — acknowledged") // [T-responses-unknown-item] Acknowledge only, NEVER re-send item.content: for message/reasoning items `content` is a JSON ARRAY, so optString would dump raw JSON into the visible stream, and the text already streamed via response.output_text.delta.
+                            } else if (itemType == "reasoning") {
+                                // [T-responses-reasoning-item] Relays may carry the body on
+                                // the finished item instead of streaming deltas; the helper
+                                // refuses it once a delta arrived, so nothing duplicates.
+                                reasoningItemChunk(item, sawReasoningDelta)?.let {
+                                    sawReasoningDelta = true
+                                    send(it)
+                                }
+                            } else if (android.util.Log.isLoggable("ToolChain[Provider]", android.util.Log.VERBOSE)) android.util.Log.d("ToolChain[Provider]", "output_item.done type=$itemType id=${item.optString("id", "")} — acknowledged") // [T-responses-unknown-item] Acknowledge only, NEVER re-send item.content: for message items `content` is a JSON ARRAY, so optString would dump raw JSON into the visible stream, and the text already streamed via response.output_text.delta.
                         }
                         type == "response.failed" -> {
                             // [T-responses-terminal-events] Explicit terminal
@@ -733,38 +742,16 @@ internal fun OpenAIProvider.rawStreamMessage(
                                 ?.optString("reason")?.takeIf { it.isNotEmpty() }
                                 ?: "unknown"
 
-                            // [T-android-incomplete-keep-partial] Only fail the
-                            // turn when there is genuinely nothing to show.
-                            //
-                            // The old code threw unconditionally, and the comment
-                            // above it ("Partial output has already been streamed
-                            // — surface WHY") described an intent the code did not
-                            // implement: throwing here discards the streamed text,
-                            // so a truncated-but-useful answer was reported to the
-                            // user as a hard failure with nothing rendered.
-                            //
-                            // Reported against a Responses-format relay proxying
-                            // Claude: the model spent its whole budget in the
-                            // reasoning phase and emitted one space of visible
-                            // text, then `response.incomplete
-                            // reason=max_output_tokens` with
-                            // `usage.output_tokens=0`. Raising the setting could
-                            // not help (the budget went to reasoning, and the
-                            // relay reports output_tokens=0 regardless), so every
-                            // retry failed the same way and the turn was lost.
-                            //
-                            // Truncation is a normal terminal condition, not an
-                            // error: Chat Completions already models it as
-                            // `finish_reason=length` and ends the stream
-                            // normally. Treating the Responses spelling the same
-                            // way keeps the two API flavours consistent and lets
-                            // the agent loop persist what did arrive.
-                            //
-                            // `contentLen` counts text deltas actually forwarded
-                            // downstream, so it is the honest test for "does the
-                            // user have something to read". Whitespace-only output
-                            // (the reported case) counts as nothing, since a bubble
-                            // containing one space is indistinguishable from a bug.
+                            // [T-android-incomplete-keep-partial] Only fail the turn
+                            // when there is genuinely nothing to show: throwing discards
+                            // the streamed text, so a truncated-but-useful answer became
+                            // a hard failure with nothing rendered. Reported on a
+                            // Responses relay proxying Claude (whole budget went to
+                            // reasoning, one space of text, output_tokens=0, every retry
+                            // identical). Truncation is a normal terminal condition —
+                            // Chat Completions spells it finish_reason=length — and the
+                            // honest test is whitespace-awareness: a bubble holding one
+                            // space is indistinguishable from a bug.
                             val hasUsableOutput = sawNonBlankText
                             if (hasUsableOutput) {
                                 com.openminis.app.logging.AppLogger.warning(
@@ -891,14 +878,13 @@ internal fun OpenAIProvider.rawStreamMessage(
                         }
 
                         // [T-android-think-prefix-stream] Text content. Models that
-                        // embed reasoning as a `<think>…</think>` PREFIX of
-                        // `content` (MiniMax M3, some Qwen/DeepSeek deployments)
-                        // are split by ThinkPrefixStreamParser, which replaced the
-                        // old extractThinkTags scanner. That scanner searched for
-                        // `<think>` at ANY offset, so a reply merely explaining the
-                        // tag had its prose swallowed into the thinking bubble, and
-                        // it passed M3's post-`</think>` "\n\n" straight through so
-                        // every such body began with a blank line.
+                        // embed reasoning as a `<think>…</think>` PREFIX of `content`
+                        // (MiniMax M3, some Qwen/DeepSeek deployments) are split by
+                        // ThinkPrefixStreamParser, which replaced the old extractThinkTags
+                        // scanner. That scanner matched `<think>` at ANY offset, so a reply
+                        // merely explaining the tag had its prose swallowed into the
+                        // thinking bubble, and it passed M3's post-`</think>` "\n\n"
+                        // straight through, so every such body began with a blank line.
                         delta?.safeOptString("content", "")?.let { text ->
                             if (text.isNotEmpty()) {
                                 val out = thinkParser.feed(text)

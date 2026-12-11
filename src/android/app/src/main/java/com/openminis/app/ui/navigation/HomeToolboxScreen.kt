@@ -27,7 +27,18 @@ fun HomeToolboxScreen(onNavigate: (String) -> Unit) {
         navigation = {},
         largeTitle = true,
     ) {
-        SettingsSection(header = stringResource(R.string.settings_section_tools)) {
+        // [T-toolbox-sections] Section headers used to repeat the first row's own
+        // title ("技能" over a row also called "技能"), and the web-search group
+        // also held Translate and Scheduled tasks — three unrelated destinations
+        // under one heading, so the word "网络搜索" appeared twice on screen.
+        // Each group is now named for what its rows have in common, and every
+        // row that ends a group says so with showDivider = false, which is what
+        // draws nothing after it (the old code set it on rows that were not last,
+        // which silently dropped the divider between them and the row below).
+        // [T-toolbox-no-echo-title] The first group keeps no header: its header
+        // was the very string the page title uses, so the top of the screen said
+        // "工具" twice. The rows are self-evident (Shell / Browser / Files / SSH).
+        SettingsSection {
             SettingsRow(
                 title = stringResource(R.string.sessionlist_shell_terminal),
                 icon = Icons.Outlined.Terminal,
@@ -42,56 +53,52 @@ fun HomeToolboxScreen(onNavigate: (String) -> Unit) {
                 title = stringResource(R.string.filebrowser_title),
                 icon = Icons.Outlined.FolderOpen,
                 onClick = { onNavigate(Routes.TOOLBOX_FILES) },
+            )
+            SettingsRow(
+                title = stringResource(R.string.ssh_hosts_title),
+                icon = Icons.Outlined.Dns,
+                onClick = { onNavigate(Routes.SSH_HOSTS) },
                 showDivider = false,
             )
-                SettingsRow(
-                    title = stringResource(R.string.ssh_hosts_title),
-                    icon = Icons.Outlined.Dns,
-                    helpText = stringResource(R.string.settings_ssh_subtitle),
-                    onClick = { onNavigate(Routes.SSH_HOSTS) },
-                )
         }
-        SettingsSection(header = stringResource(R.string.settings_skills)) {
+        SettingsSection(header = stringResource(R.string.settings_group_skills_and_extensions)) {
             SettingsRow(
                 title = stringResource(R.string.settings_skills),
                 icon = Icons.Outlined.Extension,
-                helpText = stringResource(R.string.settings_skills_subtitle),
                 onClick = { onNavigate(Routes.SKILLS) },
             )
             SettingsRow(
                 title = stringResource(R.string.settings_mcp),
                 icon = Icons.Outlined.Dashboard,
-                helpText = stringResource(R.string.settings_mcp_subtitle),
                 onClick = { onNavigate(Routes.MCP) },
             )
             SettingsRow(
                 title = stringResource(R.string.plugin_market_title),
                 icon = Icons.Outlined.Storefront,
-                helpText = stringResource(R.string.plugin_market_subtitle),
                 onClick = { onNavigate(Routes.PLUGIN_MARKET) },
                 showDivider = false,
             )
         }
-        SettingsSection(header = stringResource(R.string.settings_web_search)) {
+        SettingsSection(header = stringResource(R.string.settings_group_search_and_text)) {
             SettingsRow(
                 title = stringResource(R.string.settings_web_search),
                 icon = Icons.Outlined.Search,
-                helpText = stringResource(R.string.settings_web_search_subtitle),
                 onClick = { onNavigate(Routes.WEB_SEARCH) },
             )
             SettingsRow(
                 title = stringResource(R.string.settings_translate),
                 icon = Icons.Outlined.Translate,
-                helpText = stringResource(R.string.settings_translate_subtitle),
                 onClick = { onNavigate(Routes.TRANSLATE_PAD) },
                 showDivider = false,
             )
-                SettingsRow(
-                    title = stringResource(R.string.home_tab_tasks),
-                    icon = Icons.Outlined.Schedule,
-                    onClick = { onNavigate(Routes.SCHEDULED_TASKS) },
-                    showDivider = false,
-                )
+        }
+        SettingsSection {
+            SettingsRow(
+                title = stringResource(R.string.home_tab_tasks),
+                icon = Icons.Outlined.Schedule,
+                onClick = { onNavigate(Routes.SCHEDULED_TASKS) },
+                showDivider = false,
+            )
         }
     }
 }

@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -188,7 +188,7 @@ internal fun WorkspacePickerDialog(
     LaunchedEffect(Unit) { folders = vm.listFolders() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.scheduled_task_field_workspace)) },
+        title = { Text(stringResource(R.string.scheduled_task_field_session_group)) },
         text = {
             val list = folders
             Column {

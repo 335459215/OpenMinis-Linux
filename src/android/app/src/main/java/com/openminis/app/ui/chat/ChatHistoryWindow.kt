@@ -277,3 +277,16 @@ internal data class HistoryPageRequest(
     val loadOlder: Boolean,
     val loadNewer: Boolean,
 )
+
+/**
+ * [T-history-edge-visible] Visible-edge snapshot fed into
+ * [ChatHistoryWindow.historyEdgeAction] by the screen's snapshotFlow.
+ * Lives next to the decision function it feeds (was a private tail
+ * declaration of ChatScreen.kt).
+ */
+internal data class HistoryEdgeVisible(
+    val olderSentinel: Boolean,
+    val newerSentinel: Boolean,
+    val newestEdge: Boolean,
+    val oldestEdge: Boolean,
+)

@@ -37,8 +37,17 @@ object SectionDesign {
     /** Distance from screen top → first section header. */
     val FirstSectionTopGap = 16.dp
 
-    /** Distance from previous section's footer → next section header. */
-    val SectionTopGap = 24.dp
+    /**
+     * Distance from previous section's footer → next section header.
+     *
+     * [T-section-gap-not-a-page-break] Was 24dp, which stacked on top of the
+     * card's own row padding and the header's 8dp to put 52dp of nothing
+     * between one section's last row and the next section's title — measurably
+     * so on device (11dp screen edge + 24dp gap + 16dp header line + 8dp +
+     * card). Settings sections are peers in one list, not chapters: 16dp reads
+     * as a break and still fits two more rows per screen.
+     */
+    val SectionTopGap = 16.dp
 
     /** Distance from a section header → its card. */
     val HeaderToCardGap = 8.dp
@@ -180,8 +189,7 @@ fun SectionCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        color = SectionDesign.cardColor(),
+    com.openminis.app.ui.glass.GlassSurface(
         shape = SectionDesign.CardShape,
         modifier = modifier
             .fillMaxWidth()

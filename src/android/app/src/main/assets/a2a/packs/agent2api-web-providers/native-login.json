@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "sourceRepository": "ProvidersPlugin/Agent2WebProviders",
+  "sourceCommit": "2577b08a2de3deba399c2a2fe5e27a572f7dadd2",
+  "channels": {
+    "tabbit": {
+      "sourcePath": "crates/providers/src/providers/tabbit/login.rs",
+      "sms": {
+        "path": "/api/session/login/tabbit/sms",
+        "ticketKey": "uuid",
+        "phonePattern": "1[3-9][0-9]{9}",
+        "codePattern": "[0-9]{6}",
+        "captchaUrlPath": [
+          "captcha",
+          "verifyUrl"
+        ],
+        "captchaHosts": [
+          "verify.meituan.com"
+        ]
+      }
+    },
+    "deepseek-web": {
+      "sourcePath": "crates/providers/src/providers/deepseek/login.rs;Agent2API/desktop-tauri/src-tauri/src/deepseek_login.rs",
+      "official": {
+        "methodIndex": 1,
+        "allowedHosts": [
+          "chat.deepseek.com",
+          "accounts.google.com",
+          "appleid.apple.com"
+        ],
+        "capture": {
+          "domains": [
+            "deepseek.com"
+          ],
+          "encoding": "FIELDS_JSON",
+          "storageFields": [
+            {
+              "origin": "https://chat.deepseek.com",
+              "key": "userToken",
+              "payloadField": "accessToken",
+              "jsonValueField": "value"
+            }
+          ]
+        }
+      }
+    },
+    "chatglm": {
+      "sourcePath": "crates/providers/src/providers/chatglm/credentials.rs::COOKIE_ACCESS_TOKEN/COOKIE_REFRESH_TOKEN;account.rs::normalize",
+      "official": {
+        "directImportUrl": "https://chatglm.cn/",
+        "allowedHosts": [
+          "chatglm.cn"
+        ],
+        "capture": {
+          "domains": [
+            "chatglm.cn"
+          ],
+          "requiredAnyCookieNames": [
+            "chatglm_token"
+          ],
+          "cookieNames": [
+            "chatglm_token",
+            "chatglm_refresh_token"
+          ],
+          "encoding": "FIELDS_JSON",
+          "cookieFields": {
+            "accessToken": "chatglm_token",
+            "refreshToken": "chatglm_refresh_token"
+          },
+          "importObject": true,
+          "cookieClaims": [
+            {
+              "cookieName": "chatglm_token",
+              "claim": "is_guest",
+              "expected": "false"
+            }
+          ]
+        }
+      }
+    },
+    "tabbit-intl": {
+      "sourcePath": "crates/providers/src/providers/tabbit/config.rs::Realm::base;account.rs::normalize",
+      "official": {
+        "directImportUrl": "https://web.tabbit.ai/",
+        "allowedHosts": [
+          "web.tabbit.ai"
+        ],
+        "capture": {
+          "domains": [
+            "tabbit.ai"
+          ],
+          "requiredAnyCookieNames": [
+            "token"
+          ],
+          "cookieNames": [
+            "token",
+            "user_id",
+            "SAPISID",
+            "managed",
+            "NEXT_LOCALE"
+          ],
+          "encoding": "COOKIE_HEADER",
+          "importPayloadField": "cookie"
+        }
+      }
+    }
+  }
+}

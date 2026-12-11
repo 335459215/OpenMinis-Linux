@@ -2,7 +2,6 @@ package com.openminis.app.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
-import com.openminis.app.data.model.LLMModel
 import com.openminis.app.data.model.ModelEntry
 import com.openminis.app.data.model.ProviderConfig
 import com.openminis.app.data.model.ProviderCredential
@@ -12,6 +11,7 @@ import com.openminis.app.data.model.VoiceProviderTemplate
 import com.openminis.app.data.model.hasVoiceModality
 import com.openminis.app.gateway.GatewayRuntime
 import com.openminis.app.gateway.catalog.ModelCatalog
+import com.openminis.app.gateway.catalog.toLLMModel
 import com.openminis.app.provider.ModelsDevApi
 import com.openminis.app.provider.ModelRefreshGeneration
 import com.openminis.app.provider.ProviderHeaderStore
@@ -208,9 +208,10 @@ internal class ModelCatalogCache(
         // not refreshed. That inconsistency was the bug.
         var credentialRevision = 0L
         val headerRevision = ProviderHeaderStore.revision(instance.id)
+        val runtimeRevision = CatalogRuntimeRevision.capture(instance.id, instance.providerType)
         var apiKey = synchronized(repo.configLock) {
             credentialRevision = ProviderCredentialEdits.revision(instance.id)
-            val expected = ModelCatalogConnection.from(instance, credentialRevision, headerRevision)
+            val expected = ModelCatalogConnection.from(instance, credentialRevision, headerRevision, runtimeRevision)
             val key = withCurrentModelCatalogConnection(
                 repo.configLock,
                 expected,
@@ -223,7 +224,7 @@ internal class ModelCatalogCache(
             ) ?: return ModelRefreshResult.PRESERVED
             key.first
         }
-        fun expectedConnection() = ModelCatalogConnection.from(instance, credentialRevision, headerRevision)
+        fun expectedConnection() = ModelCatalogConnection.from(instance, credentialRevision, headerRevision, runtimeRevision)
         fun currentConnection() = repo.instance(instance.id)?.let {
             ModelCatalogConnection.from(it, ProviderCredentialEdits.revision(instance.id), ProviderHeaderStore.revision(instance.id))
         }
@@ -378,9 +379,7 @@ internal class ModelCatalogCache(
                     // wire targets stay inside the gateway.
                     ProviderType.gateway -> GatewayRuntime.repository
                         ?.let { gatewayRepository ->
-                            ModelCatalog.models(gatewayRepository).map { model ->
-                                LLMModel(id = model.alias, displayName = model.alias, provider = "gateway")
-                            }
+                            ModelCatalog.models(gatewayRepository).map { it.toLLMModel() }
                         }
                         ?: emptyList()
                     ProviderType.antigravity, ProviderType.unsupported -> emptyList()
@@ -498,10 +497,14 @@ internal class ModelCatalogCache(
         currentConnection: () -> ModelCatalogConnection?,
         publish: () -> Unit,
     ): Boolean {
-        val published = publishModelCatalogIfCurrent(
-            repo.configLock, refreshGenerations, instance.id, generation,
-            expectedConnection, currentConnection, publish,
-        )
+        val published = synchronized(repo.configLock) {
+            CatalogRuntimeRevision.publishIfCurrent(expectedConnection) {
+                publishModelCatalogIfCurrent(
+                    repo.configLock, refreshGenerations, instance.id, generation,
+                    expectedConnection, currentConnection, publish,
+                )
+            }
+        }
         if (!published) {
             android.util.Log.i(
                 "ProviderRepo",

@@ -178,12 +178,29 @@ object GroupChat {
     /** Ordered roles so later speakers do not repeat the same essay. */
     fun stance(index: Int): String = STANCES[index.mod(STANCES.size).let { if (it < 0) it + STANCES.size else it }]
 
+    /**
+     * [T-groupchat-close-words-bilingual] True when this message asks to end the
+     * discussion instead of adding to it.
+     *
+     * Prefix matching is right for Chinese ("总结一下这场讨论" is still a close
+     * request) but wrong for English: "summarize the risks before we decide" is
+     * ordinary prose that happens to start with a close word, and ending the
+     * chat there would throw the discussion away. So a prefix match is only
+     * accepted when what follows the phrase is short — a particle or a pronoun
+     * at most — which keeps "总结一下这场讨论" and "wrap it up please" while
+     * rejecting a whole new sentence.
+     */
     fun isCloseRequest(text: String): Boolean {
         val compact = compactVendorText(text)
         if (compact.isEmpty()) return false
         return CLOSE_REQUESTS.any { request ->
             val token = compactVendorText(request)
-            compact == token || compact.startsWith(token)
+            when {
+                compact == token -> true
+                compact.startsWith(token) -> compact.length - token.length <= CLOSE_TAIL_ALLOWANCE
+                compact.endsWith(token) -> compact.length - token.length <= CLOSE_TAIL_ALLOWANCE
+                else -> false
+            }
         }
     }
 
@@ -395,6 +412,22 @@ object GroupChat {
 
     private val STANCES = listOf("主张", "质疑", "补漏", "落地")
 
+    /**
+     * [T-groupchat-close-words-bilingual] Phrases that end the discussion without
+     * pressing the button. Both languages are listed because the user types in
+     * whatever language the interface is in, and the group host cannot guess:
+     * [isCloseRequest] only sees the raw text.
+     *
+     * Matching runs on [compactVendorText], which lowercases and keeps only
+     * a-z, 0-9 and CJK — so every English entry here is written in that same
+     * compact form ("wrap it up" is stored as "wrapitup"), and apostrophes,
+     * spaces and punctuation in what the user typed never matter.
+     *
+     * Entries must stay specific. [isCloseRequest] accepts a short tail after the
+     * phrase ("总结一下这场讨论", "wrap it up please") but nothing longer, so a
+     * bare "end" would still be a bad entry — keep every English entry at a full
+     * phrase.
+     */
     private val CLOSE_REQUESTS = listOf(
         "结束讨论",
         "结束这场讨论",
@@ -402,7 +435,27 @@ object GroupChat {
         "请总结",
         "出个结论",
         "收束讨论",
+        "enddiscussion",
+        "endthisdiscussion",
+        "endthechat",
+        "summarize",
+        "summarise",
+        "wrapup",
+        "wrapitup",
+        "letswrapup",
+        "conclude",
+        "conclusion",
+        "giveaconclusion",
     )
+
+    /**
+     * [T-groupchat-close-words-bilingual] How many extra characters may follow a
+     * close phrase and still count as one. Chinese needs this ("总结一下这场讨论"
+     * is 3 past the phrase); English needs it capped ("wrap it up please" is 6,
+     * "summarize the risks before we decide" is 27 and must not close). 8 covers
+     * every phrasing we list and rejects a sentence.
+     */
+    private const val CLOSE_TAIL_ALLOWANCE = 8
 
     private fun stanceGuide(stance: String): String = when (stance) {
         "质疑" -> "指出最危险的假设或错误，不要重复别人的结论。"

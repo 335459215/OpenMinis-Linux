@@ -18,9 +18,10 @@
     <string name="memory_rules_none">未设置</string>
     <string name="memory_rules_tap_to_expand">点击展开来源</string>
     <string name="memory_persona_scope_session">本会话覆盖</string>
-    <string name="memory_persona_scope_provider">供应商选择：%1$s</string>
+    <string name="memory_persona_scope_provider">服务商选择：%1$s</string>
     <string name="memory_persona_scope_builtin">默认人格</string>
     <string name="memory_persona_scope_global">全局选择</string>
+    <string name="memory_persona_scope_none">不设置人格</string>
     <string name="memory_section_diary">记忆日记</string>
     <string name="memory_section_diary_footer">本会话记忆目录下的每日日志：最近三份完整注入，更早的日期以索引列出，需要细节时可再用 memory_get 检索。</string>
     <string name="memory_section_diagnostic">诊断</string>
@@ -166,19 +167,22 @@
     <string name="rom_autostart_row_subtitle">在 %1$s 上启用 Minis Ultra</string>
     <string name="browser_settings_ua_not_set">未设置</string>
     <string name="settings_title">设置</string>
-    <string name="settings_section_llm_providers">LLM 提供商</string>
-    <string name="settings_section_llm_providers_footer">配置 Agent 使用的模型,管理每个提供商的 API key 与 OAuth,并创建模型组用于回退或负载均衡。</string>
-    <string name="settings_manage_providers">管理提供商</string>
-    <string name="settings_manage_providers_subtitle">API key 与 OAuth 登录</string>
-    <string name="settings_model_groups">模型组</string>
+    <string name="settings_section_llm_providers">LLM 服务商</string>
+    <string name="settings_section_llm_providers_footer">配置智能体使用的模型，管理每个服务商的 API 密钥与 OAuth，并创建模型分组用于回退或负载均衡。</string>
+    <string name="settings_manage_providers">管理服务商</string>
+    <string name="settings_manage_providers_subtitle">API 密钥与 OAuth 登录</string>
+    <string name="settings_model_groups">模型分组</string>
     <string name="settings_model_groups_subtitle">回退与负载均衡</string>
     <string name="settings_token_usage">Token 用量</string>
-    <string name="settings_token_usage_subtitle">跨提供商追踪 API 使用情况</string>
+    <string name="settings_token_usage_subtitle">跨服务商追踪 API 使用情况</string>
     <string name="settings_a2a_gateway">Agent2API 网关</string>
     <string name="settings_a2a_gateway_subtitle">本地 OpenAI 兼容网关 · 127.0.0.1:18901</string>
     <string name="settings_section_appearance">外观</string>
     <string name="settings_appearance_subtitle">主题、字号与显示</string>
-    <string name="settings_section_agent_runtime">Agent 运行时</string>
+    <string name="settings_section_agent_runtime">智能体运行时</string>
+    <!-- [T-runtime-section-names] Card names for the two groups on Agent Runtime. -->
+    <string name="settings_group_compaction">上下文压缩</string>
+    <string name="settings_group_retry">失败重试</string>
     <string name="settings_auto_retry">断线自动重试</string>
     <string name="settings_auto_retry_subtitle">网关或模型连接失败时自动重试，不用手动重发</string>
     <string name="settings_auto_retry_off_subtitle">已关闭，失败后直接显示错误</string>
@@ -189,7 +193,7 @@
     <string name="settings_auto_retry_attempts_dialog_body">最多重试几次。上限 5 次：再多会让一个失败的回合干等几分钟。</string>
     <string name="settings_auto_retry_interval_dialog_body">每次重试之间等多久。网关重启通常需要几秒，间隔太短只是在撞同一个断口。</string>
     <string name="settings_skills">技能</string>
-    <string name="settings_skills_subtitle">管理 Minis Ultra Agent 的技能与指令</string>
+    <string name="settings_skills_subtitle">管理智能体的技能与指令</string>
     <string name="settings_multi_agent">多智能体</string>
     <string name="settings_multi_agent_subtitle">并行子代理、并发上限与团队模型</string>
     <string name="settings_multi_agent_section_dispatch">调度</string>
@@ -201,7 +205,7 @@
     <string name="settings_multi_agent_max">子代理并发上限</string>
     <string name="settings_multi_agent_max_subtitle">同一回合最多 %1$d 个队友并行</string>
     <string name="settings_multi_agent_attempts">子代理重试次数</string>
-    <string name="settings_multi_agent_attempts_subtitle">端点临时错误最多重试 %1$d 次（1 = 不重试；重试会轮换池内端点）</string>
+    <string name="settings_multi_agent_attempts_subtitle">端点临时错误最多重试 %1$d 次</string>
     <string name="settings_multi_agent_decrease">减少</string>
     <string name="settings_multi_agent_increase">增加</string>
     <string name="settings_multi_agent_footer_dispatch">主会话模型是任务协调者：拆解、分派、验收、汇总，而不是独自完成全部工作。相互独立的任务并行，有依赖的阶段必须验收后再进入下一阶段。子代理轮次由协调者按任务分配（简单约 10，复杂 40–60），固定 200 轮失控保护，不支持手动调整。</string>
@@ -279,10 +283,14 @@
     <string name="plugin_market_loading">正在加载目录…</string>
     <string name="plugin_market_empty">没有远程插件。请检查网络后重试。</string>
     <string name="plugin_market_api_key">API 密钥</string>
+    <!-- [T-plugin-market-counts] -->
+    <string name="plugin_market_tools_count">%1$d 个工具</string>
+    <string name="plugin_market_params_count">%1$d 个参数</string>
+    <string name="plugin_market_api_key_badge">API 密钥</string>
     <string name="plugin_market_install">安装</string>
     <string name="plugin_market_config_trust_note">凭据和私网权限绑定到 connector 端点与 API 定义；配置变更后需要重新审核并安装。</string>
     <string name="settings_collab_roles_section">协作角色</string>
-    <string name="settings_collab_roles_footer">把这些名字填进 spawn_agent 的 role，会注入盯着/不管/闭嘴/该找谁。点自定义角色可编辑/删除，同名角色覆盖内置；带 * 为自定义。</string>
+    <string name="settings_collab_roles_footer">点自定义角色可编辑或删除；同名自定义角色覆盖内置；带 * 的为自定义。</string>
     <string name="settings_collab_roles_import_mindmap">从思维导图导入团队</string>
     <string name="settings_collab_roles_import_mindmap_subtitle">粘贴 Mermaid mindmap 或缩进树，预览角色后再导入到角色目录</string>
     <string name="settings_collab_roles_import_title">从思维导图导入团队</string>
@@ -332,7 +340,7 @@
     <string name="mcp_form_startup_timeout">启动超时（秒）</string>
     <string name="mcp_form_startup_timeout_placeholder">默认 60</string>
     <string name="voice_services_section">语音服务</string>
-    <string name="voice_services_duplicate_hint">同一个语音服务被重复配置了。这里会合并成一行显示；如果需要，你可以删除上方多余的提供商。</string>
+    <string name="voice_services_duplicate_hint">同一个语音服务被重复配置了。这里会合并成一行显示；如果需要，你可以删除上方多余的服务商。</string>
     <string name="voice_services_stt_count">%1$d 个语音转文字</string>
     <string name="voice_services_tts_count">%1$d 个文字转语音</string>
     <string name="voice_service_source">来源</string>
@@ -341,8 +349,8 @@
     <string name="voice_service_speech_to_text">语音转文字</string>
     <string name="voice_service_text_to_speech">文字转语音</string>
     <string name="voice_service_show_in_voice_services">在语音服务中显示</string>
-    <string name="voice_service_shared_credential_note">该语音服务与其提供商共用 API 密钥和端点。要修改，请编辑对应的提供商。</string>
-    <string name="voice_service_no_audio_models">该提供商没有列出任何音频模型。百炼、硅基流动等提供商的模型列表不声明音频能力——请把 ASR/TTS 模型添加为带音频模态的自定义模型，或换一个语音服务。</string>
+    <string name="voice_service_shared_credential_note">该语音服务与其服务商共用 API 密钥和端点。要修改，请编辑对应的服务商。</string>
+    <string name="voice_service_no_audio_models">该服务商没有列出任何音频模型。百炼、硅基流动等服务商的模型列表不声明音频能力——请把 ASR/TTS 模型添加为带音频模态的自定义模型，或换一个语音服务。</string>
     <string name="voice_error_network">语音识别失败：网络错误。请检查网络，或切换到设备端引擎 / 其他服务商。</string>
     <string name="voice_error_transcription">语音识别没有返回文字。请重新说话，或检查转写服务商的模型与 API 密钥。</string>
     <string name="voice_error_busy">语音识别器正忙，请稍后再试。</string>
@@ -350,19 +358,13 @@
     <string name="voice_error_language">当前引擎不支持所选语言，请更换语言。</string>
     <string name="voice_error_unknown">语音识别失败：%1$s</string>
     <string name="voice_service_hidden_badge">已隐藏</string>
-    <string name="add_provider_voice_chat_providers">语音对话提供商</string>
-    <string name="zen_restore_section">恢复</string>
-    <string name="free_lane_restore_title">恢复 %1$s</string>
-    <string name="zen_restore_subtitle">找回内置的免费服务商并重新拉取模型</string>
-    <string name="free_lane_preset_subtitle">内置免费通道 — 无需 API 密钥</string>
-    <string name="zen_deleted_models_title">恢复已删除的免费模型（%1$d）</string>
-    <string name="zen_deleted_models_subtitle">撤销在此服务商上记录的删除</string>
-    <string name="add_provider_voice_templates_footer">语音转文字与文字转语音的提供商。提供商类型和基础 URL 已预先填好，只需补上你的 API 密钥。</string>
+    <string name="add_provider_voice_chat_providers">语音对话服务商</string>
+    <string name="add_provider_voice_templates_footer">语音转文字与文字转语音的服务商。服务商类型和基础 URL 已预先填好，只需补上你的 API 密钥。</string>
     <string name="add_provider_voice_capability_tts">语音合成（TTS）</string>
     <string name="add_provider_voice_capability_asr">语音识别（ASR）</string>
     <string name="add_provider_voice_capability_both">识别 + 合成</string>
     <string name="quicktest_no_audio">没有返回音频。</string>
-    <string name="quicktest_voice_unsupported">该模型的提供商不支持这个语音转换方向。</string>
+    <string name="quicktest_voice_unsupported">该模型的服务商不支持这个语音转换方向。</string>
     <string name="quicktest_audio_play">播放</string>
     <string name="quicktest_audio_replay">重新播放</string>
     <string name="quicktest_transcript_result">朗读：“%1$s”\n识别：“%2$s”</string>
@@ -451,12 +453,16 @@
     <string name="soul_section_identity">身份</string>
     <string name="soul_section_personality">人格提示词</string>
     <string name="soul_personality_footer">点击文件名进入二级页查看或编辑。点 + 可从手机导入 .md / .txt，文件会复制到应用私有目录，再用下拉框选择。提示词没有字数上限，以模型上下文窗口为准。</string>
-    <string name="soul_section_provider_prompts">按供应商选择提示词</string>
-    <string name="soul_provider_prompts_footer">每个供应商可以绑定不同的人格文件。“跟随默认”使用上方选中的文件。</string>
+    <string name="soul_section_provider_prompts">按服务商选择提示词</string>
+    <string name="soul_provider_prompts_footer">每个服务商可以绑定不同的人格文件。“跟随默认”使用上方选中的文件。</string>
     <string name="soul_prompt_import">导入提示词</string>
     <string name="soul_prompt_select">当前提示词</string>
     <string name="soul_prompt_tap_to_edit">点击查看或编辑</string>
     <string name="soul_prompt_follow_default">跟随默认（%1$s）</string>
+    <!-- [T-persona-can-be-empty] 显式的「不设置人格」：不是某个文件，而是把人格正文
+         与提示词文件一起清空，系统提示里只留身份那句。 -->
+    <string name="soul_prompt_none">不设置人格</string>
+    <string name="soul_prompt_none_subtitle">不向模型发送任何人格文本</string>
     <string name="soul_prompt_import_ok">已导入 %1$s</string>
     <string name="soul_prompt_import_error_title">无法导入</string>
     <string name="soul_prompt_import_bad_type">请选择 .md 或 .txt 文件。</string>
@@ -508,6 +514,12 @@
     <string name="settings_auto_new_session_threshold_subtitle">每个会话单独计数</string>
     <string name="settings_auto_new_session_dialog_body">选择成功压缩多少次后自动新开会话。</string>
     <string name="settings_auto_new_session_times">%1$d 次</string>
+    <string name="settings_round_compact_enabled">按主要轮次压缩</string>
+    <string name="settings_round_compact_enabled_subtitle">独立于按 token 阈值触发的压缩开关。轮数上限为 100 时，约从第 80 轮起优先选择已完成阶段的边界，并在第 90 轮前预留交接空间。压缩失败会保留现有历史，但摘要可能遗漏细节，不保证无损。</string>
+    <string name="settings_round_compact_limit">主要轮次轮数上限</string>
+    <string name="settings_round_compact_limit_subtitle">每个主要轮次（一次用户请求）的智能体轮数上限，可设为 20 至 1000；默认 100。全局安全上限仍然有效。</string>
+    <string name="settings_round_compact_safety_subtitle">现有的全局智能体轮数安全上限仍然有效。</string>
+    <string name="settings_round_compact_history_subtitle">压缩失败时会保留现有历史；摘要仍可能遗漏细节，因此不保证绝对无损。</string>
     <string name="settings_compact_threshold">自动压缩阈值</string>
     <string name="settings_compact_threshold_subtitle">上下文占用达到该比例时自动压缩</string>
     <string name="settings_compact_threshold_dialog_body">拖动滑块设置触发自动上下文压缩的占比（50–95%）。</string>
@@ -612,7 +624,7 @@
     <string name="common_close">关闭</string>
     <string name="common_skip">跳过</string>
     <string name="onboarding_select_models_title">选择模型</string>
-    <string name="onboarding_select_models_subtitle">为默认模型组选择最多 3 个模型。</string>
+    <string name="onboarding_select_models_subtitle">为默认模型分组选择最多 3 个模型。</string>
     <string name="onboarding_filter_models">筛选模型</string>
     <string name="onboarding_done_count">完成 (%1$d/3)</string>
     <string name="onboarding_loading_models">正在加载模型…</string>
@@ -761,14 +773,14 @@
     <string name="browser_settings_done">完成</string>
     <string name="browser_settings_engine_title">WebView 内核</string>
     <string name="browser_settings_engine_version">%1$s（目标 Chrome/%2$s）</string>
-    <string name="browser_settings_engine_below">低于 %1$s —— 仍兼容。更新系统 WebView 可获 Blink %1$s+。</string>
+    <string name="browser_settings_engine_below">低于目标版本 %1$s —— 仍兼容。更新系统 WebView 可获 Blink %1$s+。</string>
     <string name="browser_settings_engine_at">当前即目标 Chrome/%1$s。</string>
     <string name="browser_settings_engine_above">高于 %1$s —— 向前兼容。</string>
     <string name="browser_settings_engine_unknown">无法识别版本，按特性探测兼容。</string>
     <string name="browser_settings_engine_update">更新系统 WebView</string>
-    <string name="browser_engine_stale">WebView 内核 Chrome/%1$s 落后 %2$d 个大版本，更新后解锁最新网页特性。</string>
+    <string name="browser_engine_stale">WebView 内核 %1$s，比目标 Chrome/%3$d 落后 %2$d 个大版本。更新后开启最新网页特性。</string>
     <string name="browser_engine_stale_action">更新内核</string>
-    <string name="browser_settings_engine_shared">browser_use 与应用内浏览器共用此内核。</string>
+    <string name="browser_settings_engine_shared">浏览器自动化工具也使用此内核。</string>
     <string name="browser_settings_user_agent">用户代理</string>
     <string name="browser_settings_ua_mobile_chrome">移动 Chrome (Android)</string>
     <string name="browser_settings_ua_desktop_chrome">桌面 Chrome (Linux)</string>
@@ -777,6 +789,7 @@
     <string name="browser_settings_apply">应用</string>
     <string name="browser_settings_idle_timeout">空闲标签页超时</string>
     <string name="browser_settings_idle_timeout_desc">为节省内存，未使用的标签页将在该分钟数后关闭。</string>
+    <string name="browser_settings_idle_timeout_meta">默认 %1$d 分钟，可设 %2$d–%3$d。</string>
     <string name="browser_settings_minutes_label">分钟</string>
     <string name="browser_settings_cookies_title">Cookie 与网站数据</string>
     <string name="browser_settings_filter_by_domain">按域名筛选</string>
@@ -937,7 +950,6 @@
     <string name="env_var_error_invalid_key">必须以字母开头，只能使用字母、数字、下划线</string>
     <string name="env_var_error_duplicate">同名变量已存在</string>
     <string name="log_title">日志</string>
-    <string name="log_section_logging">日志</string>
     <string name="log_section_logging_footer">启用后，所有控制台输出将每天捕获到应用私有存储中的日志文件。</string>
     <string name="log_enable_switch">启用日志</string>
 
@@ -1033,6 +1045,7 @@
     <string name="perm_tool_clipboard">剪贴板</string>
     <string name="perm_tool_contacts">通讯录</string>
     <string name="perm_tool_photos">照片</string>
+    <string name="perm_tool_session_read">读取其他会话</string>
     <string name="shizuku_title">Shizuku</string>
     <string name="shizuku_status_header">状态</string>
     <string name="shizuku_status_footer">Shizuku 通过无线 ADB 或 root 启动一个本地服务，让用户应用无需 root 即可调用 Android 系统隐藏 API。支持两款兼容的管理器：Shizuku（RikkaApps）和 AXManager（Axeron），任意安装一个即可。授权后，Minis Ultra 可使用 android-shizuku-cli 命令管理包、权限、设置、输入、Activity 等。</string>
@@ -1156,7 +1169,7 @@
     <string name="storage_clearing_status">清除中…</string>
     <string name="storage_clear_session_button">清除会话文件</string>
     <string name="storage_clear_confirm_title">清除会话文件？</string>
-    <string name="usage_title">用量</string>
+    <string name="usage_title">Token 用量</string>
     <string name="usage_section_total">总用量</string>
     <string name="usage_range_today">今天</string>
     <string name="usage_range_7d">近7天</string>
@@ -1241,7 +1254,7 @@
     <string name="share_provider_json_imported">已导入服务商“%1$s”</string>
     <string name="share_provider_json_import_failed">无效的服务商配置文件</string>
     <string name="share_open_app_failed">内容已保存。无法自动打开 Minis Ultra，请手动打开应用继续。</string>
-    <string name="provider_list_api_key">API Key</string>
+    <string name="provider_list_api_key">API 密钥</string>
     <string name="provider_list_disabled">已停用</string>
     <string name="provider_list_favorites">常用</string>
     <string name="provider_list_sync_all">一键更新所有服务商</string>
@@ -1251,10 +1264,13 @@
     <string name="provider_set_favorite">设为常用</string>
     <string name="provider_unset_favorite">取消常用</string>
     <string name="provider_detail_export">导出</string>
-    <string name="provider_detail_label">标签</string>
-    <string name="provider_detail_manual_bearer_token">手动 Bearer Token</string>
+    <string name="provider_detail_label">标识</string>
+    <string name="provider_detail_manual_bearer_token">手动 Bearer 令牌</string>
     <string name="provider_detail_use_a_static_bearer_token_instead_of_the">使用静态 bearer token,而不是 OAuth 登录流程。</string>
-    <string name="provider_detail_pool_header">账号池</string>
+    <string name="provider_detail_oauth_footer">OAuth 令牌保存在加密存储中，不会离开设备。</string>
+    <string name="provider_oauth_login_expired">登录已过期，请重新登录</string>
+    <string name="provider_oauth_not_connected">未连接</string>
+    <string name="provider_detail_pool_header">密钥池</string>
     <string name="provider_detail_pool_footer">备用 API 密钥自动轮换使用。当某把密钥触发限流或被拒绝时，它会进入冷却，由下一把密钥接替。第一把密钥为主用。</string>
     <string name="provider_detail_pool_add_hint">粘贴 API 密钥</string>
     <string name="provider_detail_pool_add">添加</string>
@@ -1268,7 +1284,7 @@
     <string name="provider_detail_custom_user_agent">自定义 User-Agent</string>
     <string name="provider_detail_custom_user_agent_placeholder">留空使用默认值</string>
     <string name="provider_detail_save_url_settings">保存 URL 设置</string>
-    <string name="provider_detail_api_format">API Format</string>
+    <string name="provider_detail_api_format">API 格式</string>
     <string name="provider_detail_api_format_footer_chat">标准的 /v1/chat/completions 格式，兼容大多数 OpenAI 兼容服务。</string>
     <string name="provider_detail_api_format_footer_responses">使用 /v1/responses 端点格式。部分仅支持 Responses API 的服务需要这个格式。</string>
     <string name="provider_detail_chat_completions">Chat Completions</string>
@@ -1294,30 +1310,34 @@
     <string name="common_remove">移除</string>
     <string name="provider_detail_set_manual_bearer_token">设置手动 Bearer Token</string>
     <string name="add_provider_choose_provider">选择 AI 服务商</string>
-    <string name="add_provider_you_can_add_multiple_instances_of_the_sa">你可以添加同一服务商的多个实例（例如工作和个人账户）。OpenAI 和 Anthropic 也支持兼容的第三方端点 —— 选择匹配的协议后再设置自定义 API Base URL。</string>
     <string name="add_provider_auth_method">认证方式</string>
-    <string name="add_provider_choose_authentication">选择身份验证方式</string>
-    <string name="add_provider_pick_the_auth_method_that_matches_your_a">选择与你账户匹配的身份验证方式。OAuth 通过服务商的网页流程登录；API Key 使用账户面板里的密钥。</string>
     <string name="add_provider_identity">标识</string>
-    <string name="add_provider_the_label_is_shown_in_the_provider_list_">标签会显示在服务商列表和模型选择器里。</string>
+    <string name="add_provider_the_label_is_shown_in_the_provider_list_">标识会显示在服务商列表和模型选择器里。</string>
     <string name="add_provider_credential">凭证</string>
     <string name="add_provider_your_key_is_stored_securely_in_encrypted">你的密钥保存在加密存储中,不会离开设备。</string>
     <string name="add_provider_endpoint">端点</string>
-    <string name="add_provider_endpoint_anthropic_hint">官方 Anthropic 端点可直接使用。若是第三方的 Anthropic 兼容服务（例如 Mimo），基础 URL 可能需要加上“/anthropic”之类的路径后缀，请查阅该提供商的文档。该 URL 会原样使用，并在末尾追加“/v1/messages”。</string>
+    <string name="add_provider_endpoint_anthropic_hint">官方 Anthropic 端点可直接使用。若是第三方的 Anthropic 兼容服务（例如 Mimo），基础 URL 可能需要加上“/anthropic”之类的路径后缀，请查阅该服务商的文档。该 URL 会原样使用，并在末尾追加“/v1/messages”。</string>
     <string name="add_provider_endpoint_gemini_hint">留空使用 Google 默认端点。填写完整的基础 URL（含版本路径）。</string>
     <string name="add_provider_endpoint_default_v1_hint">留空使用默认端点。\"/v1\" 会自动追加——只需填写主机地址。</string>
-    <string name="add_provider_endpoint_verbatim_hint">URL 按原样使用。请填写到端点为止（不含端点）的完整路径。</string>    <string name="add_provider_custom_api_base_optional">自定义 API 地址（可选）</string>
+    <string name="add_provider_endpoint_verbatim_hint">URL 按原样使用。请填写到端点为止（不含端点）的完整路径。</string>
+    <string name="add_provider_custom_api_base_optional">自定义 API 地址（可选）</string>
+    <!-- [T-add-provider-three-groups] 自定义中转没有可继承的厂商默认端点，
+         所以它的端点字段是必填，不能复用上面「留空使用默认端点」那句。 -->
+    <string name="add_provider_custom_api_base_required">API 地址</string>
+    <string name="add_provider_custom_relay_endpoint_hint">必填。会自动追加 “/v1”。</string>
+    <!-- [T-custom-relay-footer-follows-toggle] Same field, opposite behaviour. -->
+    <string name="add_provider_custom_relay_endpoint_hint_verbatim">必填。已关闭自动追加，“/v1” 之类的前缀要自己写进地址里。</string>
     <string name="add_provider_authentication">认证</string>
     <string name="add_provider_sign_in_succeeded_the_token_is_stored_in">登录成功。token 已保存在加密存储中。点击保存以添加服务商。</string>
     <string name="add_provider_authenticated">已认证</string>
-    <string name="add_provider_token">Token</string>
+    <string name="add_provider_token">令牌</string>
     <string name="add_provider_save_provider">保存 AI 服务商</string>
     <string name="add_provider_opens_the_provider_s_web_sign_in_flow_af">打开服务商的网页登录流程。登录后,token 会自动写入这里。</string>
     <string name="add_provider_signing_in">正在登录…</string>
     <string name="add_provider_oauth_network_unreachable">无法连接到登录服务器，请检查网络或代理设置后重试。</string>
     <string name="add_provider_or_configure_manually">或手动配置</string>
     <string name="add_provider_for_third_party_coding_plans_e_g_minimax">第三方 Coding Plans（如 MiniMax、Kimi）或兼容代理端点，请手动填写 API base URL 和 Bearer 令牌。</string>
-    <string name="add_provider_bearer_token">Bearer Token</string>
+    <string name="add_provider_bearer_token">Bearer 令牌</string>
     <string name="add_custom_model_model_id">模型 ID</string>
     <string name="add_custom_model_display_name_optional">显示名称（可选）</string>
     <string name="model_entry_model_detail">模型详情</string>
@@ -1373,7 +1393,7 @@
     <string name="quicktest_kind_speech">语音输出</string>
     <string name="quicktest_kind_transcription">语音转写</string>
     <string name="quicktest_empty_reply">（空回复）</string>
-    <string name="quicktest_image_unsupported">该模型的供应商不支持通过快速测试进行图像生成。</string>
+    <string name="quicktest_image_unsupported">该模型的服务商不支持通过快速测试进行图像生成。</string>
     <string name="quicktest_no_image">未返回任何图像。</string>
     <string name="quicktest_speech_unavailable">Android 端暂不支持语音输出/转写测试。</string>
     <string name="modelgroup_speech_output">语音输出</string>
@@ -1481,7 +1501,7 @@
     <string name="provider_list_models_count">%1$d 个模型</string>
     <string name="settings_section_notifications">通知</string>
     <string name="settings_task_notifications">任务通知</string>
-    <string name="settings_task_notifications_footer">应用进入后台时，Agent 任务完成会通过通知中心和锁屏提醒你。</string>
+    <string name="settings_task_notifications_footer">应用进入后台时，智能体任务完成会通过通知中心和锁屏提醒你。</string>
     <string name="notif_one_task_running">1 个任务执行中</string>
     <string name="notif_n_tasks_running">%1$d 个任务执行中</string>
     <string name="notif_in_session">会话中</string>
@@ -1896,7 +1916,7 @@
     <string name="model_picker_models_count_unlinked">%d 个模型（未绑定）</string>
     <string name="model_picker_no_results">无结果</string>
     <string name="model_picker_no_models">没有可用模型</string>
-    <string name="model_picker_configure_hint">请在设置中配置提供商以显示模型。</string>
+    <string name="model_picker_configure_hint">请在设置中配置服务商以显示模型。</string>
     <string name="model_picker_try_different_search">请尝试其他搜索词。</string>
     <plurals name="model_picker_show_models">
         <item quantity="other">显示 %d 个模型</item>
@@ -1962,7 +1982,7 @@
     <string name="logs_config_revert_unknown_error">未知错误</string>
     <string name="logs_config_dialog_ok">确定</string>
     <string name="logs_config_dialog_cancel">取消</string>
-    <string name="logs_config_source_agent">Agent</string>
+    <string name="logs_config_source_agent">智能体</string>
     <string name="logs_config_source_user">用户</string>
     <string name="logs_config_source_agent_revert">Agent 撤销</string>
     <string name="logs_config_source_user_revert">用户撤销</string>
@@ -1990,7 +2010,7 @@
     <string name="back">返回</string>
     <string name="sessionlist_welcome_title">欢迎使用 Minis Ultra</string>
     <string name="sessionlist_welcome_subtitle">你的第一个端侧 Agent 即将就绪。</string>
-    <string name="sessionlist_welcome_step1_title">添加供应商</string>
+    <string name="sessionlist_welcome_step1_title">添加服务商</string>
     <string name="sessionlist_welcome_step1_subtitle">配置 API Key 或使用 OAuth 登录</string>
     <string name="sessionlist_welcome_step2_title">选择模型</string>
     <string name="sessionlist_welcome_step2_subtitle">选择你想使用的模型</string>
@@ -2103,6 +2123,15 @@
     <string name="scheduled_task_field_repeat">重复</string>
     <string name="scheduled_task_field_prompt">提示词</string>
     <string name="scheduled_task_field_prompt_hint">触发时希望助手做什么？</string>
+    <string name="scheduled_task_prompt_help">提示词会原样发给助手。想让助手知道今天是几号、上次什么时候跑过，可以把这些写进提示词，触发时会替换成真实值：</string>
+    <string name="scheduled_task_prompt_help_date">{{date}} 日期</string>
+    <string name="scheduled_task_prompt_help_time">{{time}} 时分</string>
+    <string name="scheduled_task_prompt_help_datetime">{{datetime}} 日期和时分</string>
+    <string name="scheduled_task_prompt_help_weekday">{{weekday}} 星期几</string>
+    <string name="scheduled_task_prompt_help_last_fired">{{last_fired}} 上次触发的时间</string>
+    <string name="scheduled_task_prompt_help_last_fired_ago">{{last_fired_ago}} 距上次多久</string>
+    <string name="scheduled_task_prompt_help_task_label">{{task_label}} 这个任务的名称</string>
+    <string name="scheduled_task_prompt_help_footer">写错的花括号不会被替换，会原样保留。</string>
     <string name="scheduled_task_repeat_once">一次</string>
     <string name="scheduled_task_repeat_daily">每天</string>
     <string name="scheduled_task_repeat_weekdays">工作日</string>
@@ -2127,6 +2156,8 @@
     <string name="scheduled_task_pick_message">选择一条消息…</string>
     <string name="scheduled_task_field_model">模型</string>
     <string name="scheduled_task_model_default">应用默认</string>
+    <string name="scheduled_task_missing_target">先选好这条任务要作用在哪个聊天上。</string>
+    <string name="scheduled_task_missing_prompt">先写上触发后要助手做什么。</string>
     <string name="scheduled_task_field_active_window">活动时段（可选）</string>
     <string name="scheduled_task_field_start_date">开始</string>
     <string name="scheduled_task_field_end_date">结束</string>
@@ -2150,7 +2181,7 @@
 <string name="scheduled_task_state_ended">已结束</string>
 <string name="scheduled_task_state_paused">已暂停</string>
 <string name="scheduled_task_field_permission">新会话权限</string>
-<string name="scheduled_task_field_workspace">工作区</string>
+<string name="scheduled_task_field_session_group">归入分组</string>
 <string name="scheduled_task_no_folders">暂无工作区，请先在会话列表创建。</string>
     <string name="image_action_copy">复制</string>
     <string name="image_action_share">分享</string>
@@ -2343,6 +2374,12 @@
     <string name="loading">加载中…</string>
     <string name="cd_back">返回</string>
     <string name="cd_more">更多</string>
+  <!-- [T-topright-two-icons] The two drawers that used to be text pills, now fixed icons. -->
+    <string name="chat_topbar_plan_list">任务清单</string>
+    <string name="chat_topbar_plan_empty">还没有任务</string>
+    <string name="chat_topbar_team">任务团队</string>
+    <string name="chat_topbar_team_empty">没有子代理在运行</string>
+    <string name="chat_topbar_team_stop">停止</string>
     <string name="cd_send">发送</string>
     <string name="cd_stop">停止</string>
     <string name="cd_attach">附件</string>
@@ -2352,6 +2389,19 @@
     <string name="label_height">高度</string>
     <string name="browser_viewport_default">默认（随 UA）</string>
     <string name="browser_viewport_custom">自定义</string>
+    <!-- [T-browser-viewport-strings] -->
+    <string name="browser_viewport_quick_set">快速选择</string>
+    <string name="browser_viewport_section_title">网页视口</string>
+    <string name="browser_viewport_preset_phone">手机</string>
+    <string name="browser_viewport_preset_phone_pro">手机 Pro</string>
+    <string name="browser_viewport_preset_tablet">平板</string>
+    <string name="browser_viewport_preset_laptop">笔记本</string>
+    <string name="browser_viewport_preset_desktop">桌面</string>
+    <string name="browser_viewport_preset_full_hd">全高清</string>
+    <string name="browser_viewport_using_custom">当前使用自定义视口 %1$d × %2$d。点「默认」可回到 UA 默认尺寸。</string>
+    <string name="browser_viewport_using_default">当前使用 UA 默认尺寸 %1$d × %2$d。设置自定义尺寸可覆盖。</string>
+    <string name="browser_viewport_ua_mismatch_mobile">视口 ≥%1$dpx 但 UA 是移动端——网站可能返回桌面版布局，显示会错乱。建议把 UA 换成桌面版。</string>
+    <string name="browser_viewport_ua_mismatch_desktop">视口 &lt;%1$dpx 但 UA 是桌面端——网站可能返回移动版布局，显示会错乱。建议把 UA 换成移动版。</string>
     <string name="provider_image_auto">自动</string>
     <string name="provider_image_images_api">Images API</string>
     <string name="provider_image_chat">对话</string>
@@ -2365,8 +2415,8 @@
     <string name="browser_viewport_custom_hint">自行设置宽 × 高</string>
     <string name="env_var_fallback">变量</string>
     <string name="skill_fallback">技能</string>
-    <string name="provider_imported">已导入提供商「%1$s」</string>
-    <string name="provider_import_invalid">提供商配置文件无效</string>
+    <string name="provider_imported">已导入服务商「%1$s」</string>
+    <string name="provider_import_invalid">服务商配置文件无效</string>
     <string name="provider_import_read_failed">无法读取文件</string>
     <string name="mirror_name_official_ports">官方 ports</string>
     <string name="mirror_name_official_pypi">官方 PyPI</string>
@@ -2442,7 +2492,7 @@
     <string name="compact_reason_no_output">所有阶段都没有返回内容——可重新压缩，或换一个更强的模型</string>
     <string name="compact_reason_timeout">所有阶段都超时——模型过慢或被限流；换更快的模型，或稍后重试</string>
     <string name="compact_reason_quality">所有摘要都没通过质量校验——模型在复读或截断输入；换一个更强的模型</string>
-    <string name="compact_reason_empty">所有阶段都返回空摘要——检查供应商的响应过滤设置后重试</string>
+    <string name="compact_reason_empty">所有阶段都返回空摘要——检查服务商的响应过滤设置后重试</string>
     <string name="compact_reason_error">最后错误：%1$s</string>
     <string name="vm_context_filling_compacting">上下文接近满载（%1$d / %2$d token），正在自动压缩以继续。</string>
     <string name="vm_context_near_limit">上下文接近模型上限（%1$d / %2$d token）。请开启新会话或 /compact 以稳定继续。</string>
@@ -2479,7 +2529,7 @@
     <string name="notify_question_public_text">解锁后查看问题并回答</string>
     <string name="notify_question_multi_suffix">（共 %1$d 个问题）</string>
     <string name="notify_scheduled_done_locked">定时任务已完成 — 解锁查看结果</string>
-    <string name="vm_compact_no_provider">未配置模型提供商，无法压缩。</string>
+    <string name="vm_compact_no_provider">未配置模型服务商，无法压缩。</string>
     <string name="vm_compact_empty_session">会话为空，无需压缩。</string>
     <string name="vm_compact_already_compacted">此处已压缩过。</string>
     <string name="vm_compact_nothing_to_compact">没有可压缩的内容。</string>
@@ -2504,8 +2554,8 @@
     <string name="log_context_snapshot_line">• %1$d 字符 — %2$s</string>
     <string name="log_context_snapshot_full_note">\n（全文见 offloads/context-assembly/latest.md）</string>
     <string name="log_context_snapshot_none">还没有捕获过上下文组装（发一次消息后生成）。</string>
-    <string name="mcp_builtin_section">内置 MCP Server（实验）</string>
-    <string name="mcp_builtin_enable">启用内置 MCP Server</string>
+    <string name="mcp_builtin_section">内置 MCP 服务器（实验）</string>
+    <string name="mcp_builtin_enable">启用内置 MCP 服务器</string>
     <string name="mcp_builtin_port">端口</string>
     <string name="mcp_builtin_port_sub">当前端口：%1$d（1024–65535）</string>
     <string name="mcp_builtin_token">访问令牌（Bearer Token）</string>
@@ -2517,7 +2567,7 @@
     <string name="mcp_builtin_pc_connect">PC 端连接</string>
     <string name="mcp_builtin_pc_connect_sub">先执行 adb reverse tcp:%1$d tcp:%1$d，然后在 MCP 客户端添加 http://127.0.0.1:%1$d/mcp（Streamable HTTP，需 Bearer token）</string>
     <string name="mcp_builtin_port_edit">修改端口</string>
-    <string name="mcp_builtin_port_edit_sub">1024–65535。修改后需重新启动 Server 生效。</string>
+    <string name="mcp_builtin_port_edit_sub">1024–65535。修改后需重新启动服务器生效。</string>
     <string name="mcp_builtin_token_dialog_title">访问令牌</string>
     <string name="mcp_builtin_token_not_generated">（未生成）</string>
     <string name="mcp_builtin_token_dialog_body">完整令牌仅显示一次，请复制保存。客户端请求头需携带 Authorization: Bearer &lt;token&gt;。</string>
@@ -2526,7 +2576,6 @@
     <string name="mcp_builtin_shell_dialog_title">Shell 策略</string>
     <string name="mcp_builtin_shell_dialog_sub">shell_exec 工具的放行范围，立即生效（无需重启）。</string>
     <string name="common_done">完成</string>
-    <string name="ma_role_tools_suffix"> · 工具: %1$s</string>
     <string name="ma_add_role">+ 新增角色</string>
     <string name="ma_add_role_sub">自定义名字/描述/提示词/工具白名单, 同名覆盖内置</string>
     <string name="ma_team_lead_suffix"> · 组长</string>
@@ -2583,7 +2632,7 @@
     <string name="goal_error_budget_invalid">预算必须是正数</string>
     <string name="env_var_disabled_badge">已停用</string>
     <string name="env_var_enabled">启用</string>
-    <string name="env_var_enabled_hint">关闭后不会注入沙箱、MCP 服务器和提供商凭据，已保存的值会保留。</string>
+    <string name="env_var_enabled_hint">关闭后不会注入沙箱、MCP 服务器和服务商凭据，已保存的值会保留。</string>
     <string name="supervisor_phase_instructing">规划中</string>
     <string name="supervisor_phase_executing">执行中</string>
     <string name="supervisor_phase_reviewing">审查中</string>
@@ -2591,20 +2640,20 @@
     <string name="supervisor_phase_halted">已停止</string>
     <string name="supervisor_phase_interrupted">已中断</string>
     <string name="supervisor_phase_failed">失败</string>
-    <string name="supervisor_recovery_resume">Resume</string>
-    <string name="supervisor_recovery_discard">Discard</string>
+    <string name="supervisor_recovery_resume">继续</string>
+    <string name="supervisor_recovery_discard">丢弃</string>
     <string name="supervisor_sheet_worker_turns">执行轮数：%1$d</string>
     <string name="supervisor_armed_hint">监督模式已就绪——下一条消息将作为任务目标</string>
     <string name="supervisor_disarmed_hint">监督模式已取消</string>
     <string name="supervisor_attachments_unsupported">监督模式不处理附件——任务目标仅支持文本</string>
     <string name="supervisor_session_ended">监督会话已结束</string>
     <string name="supervisor_start_failed">监督会话启动失败：%1$s</string>
-    <string name="settings_supervisor_section">Supervisor 会话</string>
-    <string name="settings_supervisor_worker_model">Worker 模型</string>
+    <string name="settings_supervisor_section">监督者会话</string>
+    <string name="settings_supervisor_worker_model">工作代理模型</string>
     <string name="settings_supervisor_worker_model_follow">跟随会话模型</string>
-    <string name="settings_supervisor_max_turns">Worker 最大轮数</string>
-    <string name="settings_supervisor_max_turns_subtitle">Worker 轮数达 %1$d 后强制收束</string>
-    <string name="settings_supervisor_max_turns_footer">Supervisor 下达指令，Worker 执行，Supervisor 验收。Worker 轮数在达到上限时强制收束，防止会话失控。</string>
+    <string name="settings_supervisor_max_turns">工作代理最大轮数</string>
+    <string name="settings_supervisor_max_turns_subtitle">工作代理轮数达 %1$d 后强制收束</string>
+    <string name="settings_supervisor_max_turns_footer">监督者下达指令，工作代理执行，监督者验收。工作代理轮数在达到上限时强制收束，防止会话失控。</string>
     <string name="present_card_shared_hint">也可在系统“文件”应用的 Minis Ultra › shared 中找到。</string>
 
     <!-- [T-android-automation-rules] Automation page: timers + conditional-trigger rules -->
@@ -2615,7 +2664,7 @@
     <string name="automation_rules_empty">还没有规则。点击 +，在某个事件发生时自动运行提示 — 定时、Wi-Fi、电源、通知等。</string>
     <string name="automation_rule_new">新建规则</string>
     <string name="automation_rule_edit_title">编辑规则</string>
-    <string name="automation_rule_enabled">启用</string>
+
     <string name="automation_rule_field_name">名称</string>
     <string name="automation_rule_field_trigger">触发器</string>
     <string name="automation_rule_field_time">时间 (HH:mm)</string>
@@ -2633,12 +2682,14 @@
     <string name="automation_rule_field_charging">充电条件</string>
     <string name="automation_rule_field_prompt">提示词</string>
     <string name="automation_rule_field_prompt_hint">规则触发时助手要做什么？</string>
+    <string name="automation_rule_prompt_help">提示词会原样发给助手，触发时自动带上规则触发的上下文。允许的工具留空表示不做限制；填了就只放行列出的这些，用英文逗号分隔，例如 shell, browser。</string>
     <string name="automation_rule_field_allowed_tools">允许的工具（可选）</string>
-    <string name="automation_rule_field_allowed_tools_hint">无人值守运行可使用的工具名，逗号分隔</string>
+    <string name="automation_rule_section_action">做什么</string>
     <string name="automation_rule_action_agent_note">触发无人值守会话，完成后发送通知。</string>
     <string name="automation_rule_save">保存</string>
     <string name="automation_rule_invalid_title">无法保存规则</string>
     <string name="automation_rule_missing_fields">名称和提示词为必填项。</string>
+    <string name="automation_rule_bad_time">单次执行的时间格式不对，改用「年-月-日 时:分」。</string>
     <string name="automation_rule_delete">删除</string>
     <string name="automation_rule_delete_title">删除规则？</string>
     <string name="automation_rule_delete_body">移除“%1$s”？其运行记录也会一并删除。</string>
@@ -2725,7 +2776,7 @@
     <string name="context_saver_footer">请求变大后，把最近几条之外的旧工具输出折叠成一行占位，节省上下文。不删除任何内容——折叠结果保留落盘路径，或提示重新调用工具。</string>
     <!-- [T-prompt-cache-warming] Settings toggle for the idle-time prompt cache warming hook. -->
     <string name="cache_warming_title">提示词缓存预热</string>
-    <string name="cache_warming_footer">开启后，闲时应用可能以单 token 输出上限重放最近一次成功请求，在缓存条目过期前刷新供应商的提示词缓存。会产生额外的计费请求，默认关闭。</string>
+    <string name="cache_warming_footer">开启后，闲时应用可能以单 token 输出上限重放最近一次成功请求，在缓存条目过期前刷新服务商的提示词缓存。会产生额外的计费请求，默认关闭。</string>
     <string name="context_saver_off">关闭</string>
     <string name="context_saver_balanced">均衡</string>
     <string name="context_saver_aggressive">激进</string>
@@ -2735,8 +2786,8 @@
     <string name="memory_center_overview">概览</string>
     <string name="memory_embedding_header">语义召回</string>
     <string name="memory_embedding_toggle">Embedding 语义记忆召回</string>
-    <string name="memory_embedding_base_url">Embeddings Base URL</string>
-    <string name="memory_embedding_api_key">Embeddings API Key</string>
+    <string name="memory_embedding_base_url">嵌入端点地址</string>
+    <string name="memory_embedding_api_key">嵌入 API 密钥</string>
     <string name="memory_embedding_model">Embedding 模型</string>
     <string name="memory_embedding_footer">默认关闭。开启后，记忆召回在关键词检索之外，增加通过 OpenAI 兼容 embeddings 端点的向量相似度检索。更改需重启应用进程后生效。</string>
     <string name="memory_center_stat_memory">记忆文件</string>
@@ -2842,10 +2893,12 @@
     <string name="git_panel_branch_name_hint">分支名</string>
     <string name="git_panel_diff_truncated">Diff 已在 200,000 字符处截断——完整内容以仓库文件为准。</string>
     <string name="sessionlist_export_markdown">Markdown</string>
-    <!-- 添加供应商页的厂商预设（[T-android-vendor-presets]）：一键预填主流厂商
+    <!-- 添加服务商页的厂商预设（[T-android-vendor-presets]）：一键预填主流厂商
          公开文档的 OpenAI 兼容接入地址。 -->
     <string name="add_provider_vendor_presets">厂商预设</string>
     <string name="add_provider_vendor_presets_pick_hint">点按厂商可自动填入接口地址与名称。</string>
+    <!-- [T-vendor-presets-collapsed] 折叠标题上显示数量。 -->
+    <string name="add_provider_vendor_presets_count">%1$d 个厂商</string>
     <string name="add_provider_vendor_preset_deepseek">DeepSeek</string>
     <string name="add_provider_vendor_preset_zhipu">智谱 GLM</string>
     <string name="add_provider_vendor_preset_kimi">Kimi（Moonshot）</string>
@@ -2879,17 +2932,17 @@
     <string name="sessionlist_unarchive">取消归档</string>
     <string name="sessionlist_section_archived">已归档（%1$d）</string>
     <!-- [#24] Batch provider config export/import — provider list menu + export dialog -->
-    <string name="provider_list_export_providers">导出供应商</string>
-    <string name="provider_transfer_export_title">导出供应商</string>
-    <string name="provider_transfer_export_body">将把 %1$d 个供应商导出为 JSON 文件。</string>
+    <string name="provider_list_export_providers">导出服务商</string>
+    <string name="provider_transfer_export_title">导出服务商</string>
+    <string name="provider_transfer_export_body">将把 %1$d 个服务商导出为 JSON 文件。</string>
     <string name="provider_transfer_include_keys">包含 API 密钥</string>
     <string name="provider_transfer_include_keys_risk">API 密钥将以明文写入文件。任何获取该文件的人都可以使用你的密钥——请妥善保管，导入后及时删除。</string>
     <string name="provider_transfer_export">导出</string>
-    <string name="provider_transfer_export_success">已导出 %1$d 个供应商</string>
+    <string name="provider_transfer_export_success">已导出 %1$d 个服务商</string>
     <string name="provider_transfer_export_failed">导出失败</string>
-    <string name="provider_transfer_import_ok">已导入 %1$d 个供应商</string>
-    <string name="provider_transfer_import_partial">已导入 %1$d 个供应商，%2$d 个失败</string>
-    <string name="provider_transfer_import_partial_detail">已导入 %1$d 个供应商，%2$d 个失败：%3$s</string>
+    <string name="provider_transfer_import_ok">已导入 %1$d 个服务商</string>
+    <string name="provider_transfer_import_partial">已导入 %1$d 个服务商，%2$d 个失败</string>
+    <string name="provider_transfer_import_partial_detail">已导入 %1$d 个服务商，%2$d 个失败：%3$s</string>
     <!-- [T-ssh-workspace] (#32) SSH workspace binding + host management -->
     <string name="ssh_workspace_menu_title">SSH 工作区</string>
     <string name="ssh_workspace_binding_title">SSH 工作区</string>
@@ -2933,7 +2986,7 @@
     <string name="handsfree_exit_tts">免提模式已停止：回复朗读失败。点按免提模式可重试。</string>
 
     <!-- [T-untranslated] English fallback for keys added by PR #325; pending translation -->
-    <string name="a11y_app_policy_apps">Apps</string>
+    <string name="a11y_app_policy_apps">应用</string>
     <string name="a11y_app_policy_apps_count">%1$d listed</string>
     <string name="a11y_app_policy_apps_hint">每行一个 Android 包名，例如 com.tencent.mm</string>
     <string name="a11y_app_policy_blocklist">名单用作屏蔽列表</string>
@@ -2942,7 +2995,7 @@
     <string name="a11y_app_policy_enabled_sub">每次读屏或点按前检查前台应用包名</string>
     <string name="a11y_app_policy_footer">启用后，ui_read 和 ui_action 会在执行前对照当前前台应用检查。不在名单内（允许模式）或在名单内（屏蔽模式）的应用会被拒绝并给出可见提示。Minis 应用本身始终允许。</string>
     <string name="a11y_app_policy_section">无障碍应用访问范围</string>
-    <string name="boot_hook_enable">启动时运行 /var/minis/boot.sh</string>
+    <string name="boot_hook_enable">启动时运行 boot.sh</string>
     <string name="boot_hook_enable_sub">在 Linux rootfs 启动完成后于沙盒内执行</string>
     <string name="boot_hook_footer">默认关闭。该路径位于可写沙盒内，任何能执行 shell 的智能体都可以替换此脚本——开启后这类文件会在每次启动时静默执行。执行前会再次检查开关，脚本的首见时间及大小/mtime 变化会写入应用日志。下次启动时生效。</string>
     <string name="boot_hook_last_status">上次运行</string>
@@ -2965,11 +3018,269 @@
     <string name="provider_detail_opencode_session_header">OpenCode 会话头</string>
     <string name="provider_detail_opencode_session_toggle">发送 x-opencode-session</string>
     <string name="provider_detail_save_headers">保存请求头</string>
-    <string name="scheduled_task_prompt_template_hint">当前日期/时间和上次运行会自动附加。你也可以使用 {{date}}、{{time}}、{{datetime}}、{{weekday}}、{{last_fired}}、{{last_fired_ago}} 和 {{task_label}}。</string>
     <string name="settings_lifecycle_hooks">生命周期钩子</string>
     <string name="settings_lifecycle_hooks_subtitle">在会话开始 / 回复完成 / 会话结束时运行沙盒脚本</string>
     <string name="web_search_tool_enabled">启用 web_search</string>
     <string name="web_search_tool_enabled_sub">允许智能体在聊天中搜索网页。关闭 → 完全不提供该工具。</string>
-    <string name="web_search_tool_section">Tool</string>
+    <string name="web_search_tool_section">工具</string>
     <string name="web_search_tool_section_footer">关闭该工具不会删除下方的引擎配置；重新开启即可恢复原行为。</string>
+    <!-- [T-trigger-summary-l10n] 触发器摘要会直接显示在列表行里，
+         必须走 stringResource。Trigger.summarize() 保留英文给 agent 的 JSON 工具用。 -->
+    <string name="automation_trigger_once">单次</string>
+    <string name="automation_trigger_every_minutes">每 %1$d 分钟</string>
+    <string name="automation_trigger_every_hours">每 %1$d 小时</string>
+    <string name="automation_trigger_every_days">每 %1$d 天</string>
+    <string name="automation_trigger_daily_at">每天 %1$s</string>
+    <string name="automation_trigger_weekly_at">%1$s %2$s</string>
+    <string name="automation_trigger_wifi_named">Wi-Fi：%1$s</string>
+    <string name="automation_trigger_bluetooth_named">蓝牙：%1$s</string>
+    <string name="automation_trigger_battery_low">电量低于 %1$d%%</string>
+    <string name="automation_trigger_notification_app">%1$s 的通知</string>
+    <string name="automation_trigger_notification_keyword">包含「%1$s」的通知</string>
+    <string name="automation_trigger_app_opened">打开 %1$s</string>
+    <string name="automation_trigger_unknown">未知触发器（%1$s）</string>
+    <string name="automation_trigger_interval">固定间隔</string>
+    <string name="automation_trigger_cron">Cron %1$s</string>
+    <string name="automation_day_separator">、</string>
+    <string name="scheduled_task_repeat_interval">固定间隔</string>
+    <string name="scheduled_task_repeat_cron">Cron</string>
+    <string name="automation_rule_condition_from">从</string>
+    <string name="automation_rule_condition_to">到</string>
+    <string name="automation_rule_condition_charging">充电中</string>
+    <string name="automation_rule_condition_not_charging">未充电</string>
+    <!-- [T-add-provider-module-channel] 添加页分三组：六个 API 服务商、
+         模块渠道（验证码 / Token / Cookie 登录）、自定义中转。网关不在这里
+         —— 网关不是一种渠道。 -->
+    <string name="add_provider_module_channels">模块渠道</string>
+    <string name="add_provider_module_channels_subtitle">用验证码、令牌或 Cookie 登录模块账号，不需要 API 密钥</string>
+    <!-- [T-add-provider-three-groups] 组标题与唯一的行原本共用一个串，于是连着重了两遍「模块渠道」。组标题是分类，行是动作。 -->
+    <string name="add_provider_module_channels_action">登录模块账号</string>
+    <string name="add_provider_regular_providers">常规提供商</string>
+    <string name="add_provider_custom_group">自定义</string>
+    <string name="add_provider_custom_relay">自定义中转</string>
+    <string name="add_provider_custom_relay_subtitle">API 密钥、API 地址与其他参数全部自己填写</string>
+    <!-- [T-provider-list-module-marker] -->
+    <string name="provider_list_accounts_count">%1$d 个账号</string>
+    <!-- [T-module-channel-add-flow] Module picker + per-module sign-in page. -->
+    <string name="module_channels_pick_title">模块渠道</string>
+    <string name="module_channels_pick_hint">选择要添加的模块，登录成功后才会出现在列表里。</string>
+    <string name="module_channels_group_web">网页登录</string>
+    <string name="module_channels_group_agent">账号与 Token</string>
+    <string name="module_channels_login_sms">验证码登录</string>
+    <string name="module_channels_login_official">官方页面登录</string>
+    <string name="module_channels_login_manual">手填凭据</string>
+    <string name="module_channels_login_unavailable">暂不支持应用内登录</string>
+    <string name="module_channels_login_pending">模块渠道 · 未登录</string>
+    <string name="module_channels_login_method">登录方式</string>
+    <string name="module_channels_login_privacy">登录后凭证只保存在本机。</string>
+    <string name="module_channels_login_open_official">打开官方登录页</string>
+    <string name="module_channels_login_official_hint">在官方页面完成登录，完成后自动返回。</string>
+    <string name="module_channels_login_switch_sms">改用短信验证码</string>
+    <string name="module_channels_login_switch_official">改用官方页面登录</string>
+    <string name="module_channels_login_switch_manual">改用手填凭据</string>
+    <string name="module_channels_login_empty">没有可添加的模块</string>
+    <string name="module_channels_login_failed_input">填写的内容不符合这个模块的要求。</string>
+    <string name="module_channels_login_failed_service">本机服务没有接受这次登录，请稍后重试。</string>
+    <string name="module_channels_login_failed_generic">登录没有成功，请重试。</string>
+    <!-- [T-module-login-load-error] Reading the login method is not signing in. -->
+    <string name="module_channels_login_methods_failed">读不到登录方式，本机服务可能没有运行。</string>
+    <string name="module_channels_login_connected">已连接</string>
+    <!-- [T-module-channel-add-flow] 标记网关已经部署过的模块。 -->
+    <string name="module_channels_added">已添加</string>
+    <!-- [T-a2a-chinese-messages] Channel-layer outcomes, rendered instead of the English message field. -->
+    <string name="a2a_msg_connected">已连接</string>
+    <string name="a2a_msg_account_updated">账号已更新</string>
+    <string name="a2a_msg_account_removed">账号已删除</string>
+    <string name="a2a_msg_mapping_saved">模型映射已保存</string>
+    <string name="a2a_msg_mapping_removed">模型映射已删除</string>
+    <string name="a2a_msg_schedule_saved">签到计划已保存</string>
+    <string name="a2a_msg_done">已完成</string>
+    <string name="a2a_msg_login_pending">等待模块完成</string>
+    <string name="a2a_msg_nothing_changed">没有要改的内容</string>
+    <string name="a2a_msg_code_sent">验证码已发送</string>
+    <!-- [T-a2a-chinese-messages] Synthetic task titles and wire status values. -->
+    <string name="a2a_task_onboarding_claim">领取新手奖励</string>
+    <string name="a2a_task_growth_travel">出行活动</string>
+    <string name="a2a_task_growth_school">校园活动</string>
+    <string name="a2a_task_status_pending">待完成</string>
+    <string name="a2a_task_status_done">已完成</string>
+    <string name="a2a_task_status_blocked">不可用</string>
+    <string name="a2a_task_status_available">可执行</string>
+    <string name="a2a_task_status_claimed">已领取</string>
+    <string name="a2a_task_status_unknown">状态未知</string>
+    <!-- [T-model-catalog-aggregate] 聚合模型列表：一个模型名一行，不出现渠道名。 -->
+    <string name="model_catalog_title">模型</string>
+    <string name="model_catalog_entry">全部模型</string>
+    <string name="model_catalog_count">%1$d 个模型</string>
+    <string name="model_catalog_footer">所有渠道的模型合并在这里，同名只出现一次。</string>
+    <!-- [T-model-catalog-search] 模型列表上方的过滤框，列表长到需要时才显示。 -->
+    <string name="model_catalog_search_hint">搜索模型</string>
+    <string name="model_catalog_empty">还没有任何模型</string>
+    <string name="model_catalog_empty_hint">添加 AI 服务商之后，它的模型会出现在这里。</string>
+    <string name="model_catalog_no_match">没有匹配的模型</string>
+    <string name="model_catalog_cap_reasoning">思考</string>
+    <string name="model_catalog_cap_text">文本</string>
+    <string name="model_catalog_cap_image">图片</string>
+    <string name="model_catalog_cap_pdf">PDF</string>
+    <string name="model_catalog_cap_audio">音频</string>
+    <string name="model_catalog_cap_video">视频</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_sheet_title">按能力分组</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_sheet_subtitle">按模型自己声明的能力分组。一个模型可以同时进多组，每组单独选路由策略。</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_apply">创建 %1$d 组</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_done">完成 —— %1$d 个分组，%2$d 个条目。</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_empty">还没有可分组的模型。</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_models">%1$d 个模型</string>
+    <!-- [T-model-catalog-auto-group] Group section on the model page. -->
+    <string name="model_catalog_groups_header">分组 (%1$d)</string>
+    <!-- [T-model-catalog-auto-group] Group section on the model page. -->
+    <string name="model_catalog_groups_footer">每个分组按成员顺序选路。点进去能调整顺序、换策略、设置思考默认值。</string>
+    <!-- [T-model-catalog-auto-group] Group section on the model page. -->
+    <string name="model_catalog_group_subtitle">%1$s · %2$d 个模型</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_mapped">已映射</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_unmapped">未映射</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_original_name">原名 %1$s</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_mapping_title">模型名</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_mapping_hint">请求用这个名字。留空则沿用渠道给的原名。</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_unmap">取消映射</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_models_mapping_footer">改了名字的模型会以新名字出现在模型列表和模型选择器里，请求仍然只发到这个渠道。没改名的模型用原名，同样可以请求。</string>
+
+    <!-- [T-model-catalog-wand-config] The wand on a model detail screen reads
+         the vendor sheet and fills the form. It never saves by itself, so the
+         copy says "filled", not "applied". -->
+    <string name="modeldetail_wand">自动配置</string>
+    <string name="modeldetail_wand_filled">已填入 %1$d 项</string>
+    <string name="modeldetail_wand_nothing">没找到这个模型公开的能力信息</string>
+
+    <!-- [T-settings-nested] The settings root shows one entry; this is the ten-item index behind it. -->
+    <string name="chat_usage_footer_reasoning">思考 %1$d tokens（未返回正文）</string>
+
+    <!-- [T-default-locale-cjk] These were Chinese in values/ (the default locale), so every non-Chinese user saw Chinese. Moved here; values/ now carries the English. -->
+    <string name="client_disguise_title">客户端伪装</string>
+    <string name="client_disguise_subtitle">让渠道以官方客户端身份出站</string>
+    <string name="client_disguise_master">启用客户端伪装</string>
+    <string name="client_disguise_master_footer">总开关。关闭时下面的客户端与渠道绑定全部保留但不生效。</string>
+    <string name="client_disguise_clients_header">可伪装客户端</string>
+    <string name="client_disguise_clients_footer">勾选的客户端才会出现在下方的客户端抽屉里。</string>
+    <string name="client_disguise_clients_count">已选 %1$d 个客户端</string>
+    <string name="client_disguise_bind_header">渠道绑定</string>
+    <string name="client_disguise_bind_footer">每个渠道只能伪装一种客户端。切换左侧客户端，右侧列表随之变化。</string>
+    <string name="client_disguise_pick_client">选择客户端</string>
+    <string name="client_disguise_pick_channel">选择渠道</string>
+    <string name="client_disguise_no_channels">暂无可用渠道</string>
+    <string name="client_disguise_taken_by">已被 %1$s 占用</string>
+    <string name="client_disguise_unbound">未绑定</string>
+    <string name="client_disguise_section_master">客户端伪装</string>
+    <string name="client_disguise_master_title">启用客户端伪装</string>
+    <string name="client_disguise_master_subtitle">关闭后保留所有客户端与渠道绑定，但不生效</string>
+    <string name="client_disguise_section_clients">可伪装客户端</string>
+    <string name="client_disguise_section_binding">渠道绑定</string>
+    <string name="client_disguise_clients_selected_count">已选 %1$d 个客户端</string>
+    <string name="client_disguise_clients_row_hint">点按展开或收起客户端列表</string>
+    <string name="client_disguise_clients_none">还没有可选客户端</string>
+    <string name="client_disguise_picker_client">客户端</string>
+    <string name="client_disguise_picker_client_placeholder">未选择</string>
+    <string name="client_disguise_picker_channel">渠道</string>
+    <string name="client_disguise_picker_channel_placeholder">先选客户端</string>
+    <string name="client_disguise_channel_empty">暂无可用渠道</string>
+    <string name="client_disguise_channel_none_bound">未绑定</string>
+    <string name="client_disguise_channel_bound_count">已绑定 %1$d 个渠道</string>
+    <string name="client_disguise_binding_footer">每个渠道只能伪装一种客户端。切换左侧客户端，右侧列表随之变化。</string>
+    <string name="client_disguise_channel_taken">已被 %1$s 占用</string>
+    <string name="export_role_user">👤 用户</string>
+    <string name="export_role_assistant">🤖 助手</string>
+    <string name="export_md_tool">工具</string>
+    <string name="export_body_truncated">…（正文过长，已截断；完整内容保留在设备上的会话里）</string>
+    <string name="export_md_model">模型</string>
+    <string name="export_md_exported_at">导出时间</string>
+
+    <!-- [T-sse-idle-timeout] Ported from upstream 1.15. -->
+    <string name="provider_detail_response_idle_timeout">响应空闲超时</string>
+    <string name="provider_detail_response_idle_timeout_footer">等待首次响应、以及两段响应之间的最长等待时间，超过后视为连接卡住并重试。这不是总生成时长的限制：只要回复持续到达就不会超时。本地模型处理很长的上下文需要几分钟时，可以调大。调大后，连接真的断开时也要等这么久才会发现。仅保存在本机。</string>
+    <string name="response_idle_timeout_2min_default">2 分钟（默认）</string>
+    <string name="response_idle_timeout_5min">5 分钟</string>
+    <string name="response_idle_timeout_10min">10 分钟</string>
+    <string name="response_idle_timeout_30min">30 分钟</string>
+    <string name="response_idle_timeout_60min">60 分钟</string>
+    <string name="response_idle_timeout_custom">自定义…</string>
+    <string name="response_idle_timeout_seconds">%1$d 秒</string>
+    <string name="response_idle_timeout_seconds_field">秒数（30–3600）</string>
+    <string name="settings_group_skills_and_extensions">技能与扩展</string>
+    <string name="settings_group_search_and_text">搜索与文本</string>
+    <!-- [T-row-help-not-wall] The parenthetical that used to sit in the subtitle. -->
+    <string name="settings_multi_agent_attempts_help">端点临时错误会按这里设置的次数重试。1 表示不重试。重试时会轮换到池内的下一个端点。</string>
+    <!-- [T-soul-prompt-one-row] What the row does, not how to use it. -->
+    <string name="soul_prompt_open">打开提示词</string>
+    <!-- [T-boot-hook-title-fits] The path moved here from the row title. -->
+    <string name="boot_hook_path_note">脚本路径：/var/minis/boot.sh</string>
+
+    <!-- [T-zh-missing-strings] 56 strings that only existed in values/. -->
+    <string name="add_provider_api_key_desc_openai">支持 OpenAI 官方 API 与兼容的第三方端点</string>
+    <string name="add_provider_api_key_desc_anthropic">使用 Anthropic 账户中的 API 密钥</string>
+    <string name="add_provider_api_key_desc_gemini">使用 Google Gemini 账户中的 API 密钥</string>
+    <string name="add_provider_api_key_desc_openrouter">使用 OpenRouter 账户中的 API 密钥</string>
+    <string name="add_provider_api_key_desc_xai">使用 xAI Console（api.x.ai）中的 API 密钥</string>
+    <string name="add_provider_api_key_desc_kimicode">使用 Moonshot 账户中的 API 密钥</string>
+    <string name="add_provider_api_key_desc_openai_responses">支持 OpenAI Responses API 与兼容端点</string>
+    <string name="add_provider_api_key_desc_unsupported">Android 上暂不支持此服务商类型</string>
+    <string name="add_provider_oauth_desc_anthropic">用 Claude 账户登录</string>
+    <string name="add_provider_oauth_desc_gemini">用 Google 账户登录 Cloud Code Assist</string>
+    <string name="add_provider_oauth_desc_openai">用 OpenAI Codex 登录</string>
+    <string name="add_provider_oauth_desc_xai">用 xAI 登录（需 SuperGrok 或 X Premium+）</string>
+    <string name="add_provider_oauth_desc_openrouter">用 OpenRouter 登录</string>
+    <string name="add_provider_oauth_desc_kimicode">用 Kimi 账户登录（Coding Plan）</string>
+    <string name="backup_err_choose_include">至少选择一项要包含的内容。</string>
+    <string name="backup_err_choose_restore">至少选择一项要恢复的内容。</string>
+    <string name="backup_err_encrypted_passphrase">该备份已加密，输入口令才能恢复。</string>
+    <string name="backup_err_passphrase_required">设置口令以加密此备份。</string>
+    <string name="backup_status_listing">正在列出…</string>
+    <string name="backup_status_reading">正在读取备份…</string>
+    <string name="backup_status_restoring">正在恢复…</string>
+    <string name="backup_status_starting">正在启动…</string>
+    <string name="bg_service_tool_browser">Minis 正在使用浏览器</string>
+    <string name="bg_service_tool_editor">Minis 正在使用编辑器</string>
+    <string name="bg_service_tool_file_edit">Minis 正在编辑文件</string>
+    <string name="bg_service_tool_file_read">Minis 正在读取文件</string>
+    <string name="bg_service_tool_generic">Minis 正在使用 %1$s</string>
+    <string name="bg_service_tool_memory">Minis 正在使用记忆</string>
+    <string name="bg_service_tool_read_image">Minis 正在读取图片</string>
+    <string name="bg_service_tool_search">Minis 正在使用搜索</string>
+    <string name="bg_service_tool_shell">Minis 正在使用 Shell</string>
+    <string name="log_answer_versions_dir_unavailable">本设备上没有可用的归档目录，尚未保存被覆盖的回答。</string>
+    <string name="mcp_share_chooser_title">导出 MCP 服务器</string>
+    <string name="model_group_badge_primary">主</string>
+    <string name="model_group_badge_sub">次</string>
+    <string name="model_group_models_disabled">%1$d 个模型（%2$d 个已停用）</string>
+    <string name="model_group_models_plain">%1$d 个模型</string>
+    <string name="model_groups_new_group_hint">输入分组名称。</string>
+    <string name="network_login_timeout">登录未在限时内完成。请重新打开，并在浏览器里完成登录。</string>
+    <string name="perm_section_vscreen_tiers">虚拟屏幕层级</string>
+    <string name="perm_vscreen_tier_degraded">暂时不可用</string>
+    <string name="perm_vscreen_tier_native">应用内（回退）</string>
+    <string name="perm_vscreen_tier_ready">就绪</string>
+    <string name="perm_vscreen_tier_root">Root（SU / KSU）</string>
+    <string name="perm_vscreen_tier_shizuku">Shizuku（公共显示）</string>
+    <string name="perm_vscreen_tier_unknown">尚未探测 —— 创建一个虚拟屏幕即可探测</string>
+    <string name="perm_vscreen_tiers_footer">智能体自有的虚拟屏幕会自动选最佳可用层级：root（特权显示）、Shizuku（公共显示）或应用内回退。授予更高层级后，新建的屏幕会自动升级；已在运行的屏幕不会被迁移。</string>
+    <string name="provider_detail_useful_with_custom_proxy">搭配自定义代理端点时有用。</string>
+    <string name="provider_image_footer_auto">自动：先试 /v1/images/generations，失败则回落到 /v1/chat/completions。首次调用后缓存可用的端点。</string>
+    <string name="provider_image_footer_auto_resolved">自动：先试 /v1/images/generations，失败则回落到 /v1/chat/completions。最近成功的端点：%1$s。</string>
+    <string name="provider_image_footer_chat">始终使用 /v1/chat/completions（多模态输出）。</string>
+    <string name="provider_image_footer_images">始终使用 /v1/images/generations。</string>
+    <string name="provider_list_config_load_failed_banner">服务商配置加载失败。在应用能重新读取之前，更改已锁定 —— 试一次服务商操作即可重试。</string>
+    <string name="provider_oauth_token_configured">已配置</string>
+    <string name="provider_share_chooser_title">导出服务商</string>
+    <string name="provider_share_no_credentials">没有可分享的内容：共享导出不包含凭据。迁移密钥请用加密备份。</string>
 </resources>

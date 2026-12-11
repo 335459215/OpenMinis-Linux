@@ -4,11 +4,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
@@ -51,6 +52,11 @@ import kotlinx.coroutines.flow.map
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.openminis.app.R
 import com.openminis.app.navigation.Routes
+import com.openminis.app.ui.glass.GlassRole
+import com.openminis.app.ui.glass.GlassSurface
+import com.openminis.app.ui.glass.glassSource
+import com.openminis.app.ui.glass.rememberGlassBackdrop
+import com.openminis.app.ui.glass.LocalGlassContentBackdrop
 
 /** Exact roots only: chat, editors and details retain the full screen. */
 internal enum class HomeTab(val route: String, val titleRes: Int) {
@@ -72,6 +78,28 @@ internal enum class HomeTab(val route: String, val titleRes: Int) {
 internal val LocalHomeChatPaneReporter = staticCompositionLocalOf<(String, Boolean) -> Unit> {
     { _, _ -> }
 }
+
+/**
+ * [T-tasks-root-no-back] True when the destination filling the host IS a home
+ * tab's own root — the Tasks tab's screen, as opposed to the same screen pushed
+ * on top of Providers. A tab root has no destination behind it inside the app,
+ * so its top bar must not offer a back arrow; a pushed copy is an ordinary
+ * detail page and keeps it. Screens that are also reachable from a list read
+ * this instead of re-deriving the tab table from a route string.
+ */
+internal val LocalHomeTabRoot = staticCompositionLocalOf { false }
+
+/**
+ * [T-tab-root-bottom-padding] Height the floating glass tab bar occupies,
+ * reported so a tab-root page can end its scroll content above it. The bar is
+ * drawn by this host in the Scaffold's `bottomBar` slot, so the content area
+ * already stops at its top edge — but a page that scrolls a list of its own
+ * (工具箱, 自动化) ends flush against that edge and its last row reads as
+ * clipped. Pages inside the tab host read this and add the tail.
+ *
+ * Zero outside the tab host, and zero while the rail replaces the bar.
+ */
+internal val LocalHomeTabBarHeight = staticCompositionLocalOf { 0.dp }
 
 internal fun homeChatListVisible(twoPane: Boolean, detailSelected: Boolean): Boolean =
     twoPane || !detailSelected
@@ -96,31 +124,65 @@ internal fun HomeNavigationScaffold(
     val activeTab = HomeTab.fromRoute(entry?.destination?.route, paneVisibility[entryId])
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 840.dp
+        val backdrop = rememberGlassBackdrop()
+        // [T-navbar-inset-explicit] Read the navigation-bar inset OUT HERE,
+        // not inside the Scaffold's bottomBar slot. Inside that slot the
+        // same expression measured 0dp: Material3's Scaffold supplies its
+        // content window insets to the bar's subtree, so by the time the
+        // slot composed, `WindowInsets.navigationBars` had already been
+        // consumed and the bar drew at y=2192..2258 on a screen whose
+        // system navigation bar occupies y>=2156 — a pale watermark under
+        // the buttons. This scope sits above the Scaffold, where the value
+        // is still the real 48dp.
+        val navBarBottom = WindowInsets.navigationBars
+            .asPaddingValues()
+            .calculateBottomPadding()
         Scaffold(
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             bottomBar = {
                 if (activeTab != null && !useRail) {
-                    Surface(
+                    // [T-navbar-inset-explicit] The inset is applied by an
+                    // OUTER Box, not by `Modifier.padding` on the GlassSurface.
+                    // Chained onto that surface the padding drew nothing — the
+                    // four icons stayed at y=2192..2258 on a screen whose
+                    // system navigation bar covers y>=2156 (a pale watermark
+                    // under the three system buttons), and a +40dp probe
+                    // produced a byte-identical frame. Wrapping is the form the
+                    // layout cannot optimise away: the Box owns the inset, the
+                    // glass fills whatever is left.
+                    Box(modifier = Modifier.padding(bottom = navBarBottom)) {
+                    GlassSurface(
                         shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shadowElevation = 6.dp,
-                        modifier = Modifier.navigationBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp),
+                        role = GlassRole.Clear,
+                        backdrop = backdrop,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                     NavigationBar(
                         containerColor = Color.Transparent,
                         tonalElevation = 0.dp,
                         windowInsets = WindowInsets(0, 0, 0, 0),
-                        modifier = Modifier.height(64.dp),
+                        // [T-nav-icons-only] 64dp was Material's two-line height:
+                        // a 24dp icon plus the label line under it. With the
+                        // label gone the extra 14dp was pure padding above and
+                        // below the icon, so the bar hugged neither edge.
+                        modifier = Modifier.height(50.dp),
                     ) {
+                        // [T-nav-icons-only] Four words under four icons made the
+                        // bar the widest thing on every screen for information the
+                        // icon already carries, and it cost a whole text line of
+                        // height. The name now lives in contentDescription, so
+                        // TalkBack still says "会话" / "工具" (it said nothing for
+                        // the icon before — the label next to it did the talking).
                         HomeTab.entries.forEach { tab ->
                             NavigationBarItem(
                                 selected = tab == activeTab,
                                 onClick = { navController.selectHomeTab(tab, activeTab) },
                                 icon = { HomeTabIcon(tab) },
-                                label = { HomeTabLabel(tab) },
                             )
                         }
+                    }
                     }
                     }
                 }
@@ -128,20 +190,42 @@ internal fun HomeNavigationScaffold(
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 if (activeTab != null && useRail) {
-                    NavigationRail(containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    GlassSurface(role = GlassRole.Clear, backdrop = backdrop) {
+                    NavigationRail(containerColor = Color.Transparent) {
                         HomeTab.entries.forEach { tab ->
                             NavigationRailItem(
                                 selected = tab == activeTab,
                                 onClick = { navController.selectHomeTab(tab, activeTab) },
                                 icon = { HomeTabIcon(tab) },
-                                label = { HomeTabLabel(tab) },
                             )
                         }
                     }
+                    }
                 }
                 // Keep the host at the same composition position when root chrome changes.
-                Box(Modifier.weight(1f).fillMaxSize()) {
-                    CompositionLocalProvider(LocalHomeChatPaneReporter provides reportPane) {
+                Box(Modifier.weight(1f).fillMaxSize().glassSource(backdrop)) {
+                    // [T-tasks-root-no-back] A tab root is either the bottom of the
+                    // stack or sits directly on the Chats anchor that selectHomeTab
+                    // pops up to; anything else behind it means this screen was
+                    // pushed as a detail page. Comparing routes is what makes that
+                    // distinction — the entry count alone cannot, because the
+                    // anchor is always there.
+                    val tabRoot = activeTab != null &&
+                        (navController.previousBackStackEntry == null ||
+                            navController.previousBackStackEntry?.destination?.route == Routes.SESSION_LIST)
+                    CompositionLocalProvider(
+                        LocalHomeChatPaneReporter provides reportPane,
+                        LocalHomeTabRoot provides tabRoot,
+                        LocalGlassContentBackdrop provides backdrop,
+                        // [T-tab-root-bottom-padding] 50dp bar + 6dp vertical
+                        // padding either side + the navigation-bar inset the
+                        // bar itself is lifted by. Pages add this as scroll
+                        // tail so their last row never sits flush against the
+                        // glass edge (工具箱's 翻译 row was clipped by 3px).
+                        LocalHomeTabBarHeight provides (
+                            if (activeTab != null && !useRail) navBarBottom + 50.dp + 12.dp else 0.dp
+                            ),
+                    ) {
                         content(Modifier.fillMaxSize())
                     }
                 }
@@ -180,7 +264,9 @@ private fun HomeTabIcon(tab: HomeTab) {
         HomeTab.TASKS -> Icons.Outlined.TaskAlt
         HomeTab.ME -> Icons.Outlined.PersonOutline
     }
-    // The adjacent label supplies the semantics, avoiding duplicate TalkBack announcements.
+    // [T-nav-icons-only] No label sits beside the icon any more, so the name
+    // must be spoken here rather than left to a sibling Text.
+    val name = stringResource(tab.titleRes)
     if (tab == HomeTab.TASKS) {
         val context = LocalContext.current.applicationContext
         val taskCount by remember(context) {
@@ -189,19 +275,10 @@ private fun HomeTabIcon(tab: HomeTab) {
         BadgedBox(badge = {
             if (taskCount > 0) Badge { Text(taskCount.toString(), fontSize = 9.sp) }
         }) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
+            Icon(icon, contentDescription = name, modifier = Modifier.size(22.dp))
         }
     } else {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp))
+        Icon(icon, contentDescription = name, modifier = Modifier.size(22.dp))
     }
 }
 
-@Composable
-private fun HomeTabLabel(tab: HomeTab) {
-    Text(
-        text = stringResource(tab.titleRes),
-        style = MaterialTheme.typography.labelSmall,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
-}

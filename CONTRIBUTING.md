@@ -18,8 +18,10 @@
 Android 侧的文案就是资源文件，没有 Xcode 目录（`.xcstrings` / `.lproj`）那一套：
 
 - 源语言：`src/android/app/src/main/res/values/strings.xml`（英文）。
-- 每种已发布语言一个目录：`res/values-zh/`、`res/values-es/`、`res/values-pt-rBR/` …，文件名同样是 `strings.xml`，`name` 必须和英文一致。
-- 新增一条用户可见文案 = 同时在**所有**已发布 locale 里补上翻译，否则 PR 会被门禁拦掉。
+- 已发布语言只有两种：英文（`values/`）与简体中文（`res/values-zh/`），文件名同样是 `strings.xml`，`name` 必须和英文一致。
+- 新增一条用户可见文案 = 同时在 `values/` 与 `values-zh/` 补上，否则 PR 会被门禁拦掉。
+
+> 2026-12 起只保留英文与简体中文。此前还有 `values-de`、`values-es`、`values-ja`、`values-pt-rBR`、`values-zh-rTW` 等 15 个目录，它们由脚本一次性机器生成、没有母语者校对过，而每加一条文案都要同时乘上这些目录。删除时同步收窄了 外观 → 语言 的选择器（`AppearanceScreen.kt` 的 `languageOptions`），只留「跟随系统 / English / 简体中文」，否则选一个已经没有资源目录的语言会静默回落到英文。要重新加回某个语言，两处必须一起改。
 
 门禁由 CI 自动执行（`pr-check.yml` 的 `No new untranslated strings` 步骤）：
 

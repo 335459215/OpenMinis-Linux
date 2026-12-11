@@ -850,12 +850,10 @@ class SessionListViewModel(
                     )
 
                     try {
-                        // T334: reasoning models burn the entire token budget on hidden thinking
-                        // before emitting any content. With maxTokens=100 every reasoning candidate
-                        // returned `finish_reason=length` with empty text, then the loop silently
-                        // moved on. Give reasoning models a real budget (1024) so they can finish
-                        // thinking and still emit the JSON title.
-                        val titleMaxTokens = if (entry.model.supportsReasoning == true) 2048 else 100
+                        // T334: reasoning models burn the whole budget on hidden thinking, so maxTokens=100
+                        // returned `finish_reason=length` with empty text. Give them 2048 to finish and answer.
+                        // [T-model-capability-union] `!= false`, not `== true`: silence must not shrink the budget.
+                        val titleMaxTokens = if (entry.model.supportsReasoning != false) 2048 else 100
                         // [T-android-titlegen-reasoning] Explicitly disable
                         // thinking (thinkingLevel = OFF), matching iOS
                         // callSubModelForTitle and the auto-title path. The

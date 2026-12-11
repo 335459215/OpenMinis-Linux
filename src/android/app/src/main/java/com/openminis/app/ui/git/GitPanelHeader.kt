@@ -401,7 +401,7 @@ internal fun BranchMenu(
 @Composable
 private fun CreateBranchDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
+    com.openminis.app.ui.glass.GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.git_panel_create_branch)) },
         text = {

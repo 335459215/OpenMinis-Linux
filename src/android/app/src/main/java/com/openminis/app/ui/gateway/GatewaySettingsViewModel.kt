@@ -1,158 +1,77 @@
 package com.openminis.app.ui.gateway
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import com.openminis.app.gateway.GatewayRuntime
-import com.openminis.app.gateway.store.ChannelAccountEntity
-import com.openminis.app.gateway.store.ChannelEntity
-import com.openminis.app.gateway.store.ChannelMappingEntity
-import com.openminis.app.gateway.store.ChannelModelEntity
-import com.openminis.app.gateway.store.GatewayAccountHealth
-import com.openminis.app.gateway.store.GatewayRepository
-import java.util.UUID
+import androidx.lifecycle.ViewModel
+import com.openminis.app.gateway.router.RouteParams
+import com.openminis.app.gateway.router.RouteTuning
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.update
 
-/** UI-only inputs. A supplied key leaves this object immediately after saving. */
-data class GatewayAccountDraft(
-    val id: String? = null,
-    val channelId: String,
-    val name: String = "",
-    val priority: Int = 0,
-    val maxConcurrent: Int = 0,
-    val apiKey: String = "",
+/**
+ * [T-gateway-routing-screen] The gateway screen's fault-tolerance state.
+ *
+ * This screen used to be three tabs over the gateway channel store (channels /
+ * accounts / model mappings). Those tables were retired as a UI surface: the
+ * user's mental model is "providers, plus one gateway that routes between
+ * them", and a second place to hand-maintain upstream endpoints contradicted
+ * it. What is left is the part only the gateway owns — how a request is
+ * allowed to move between candidates: the routing strategy and the guard
+ * rails around it.
+ *
+ * The strategy itself is NOT here. It is a property of the model group that
+ * fronts a conversation (`ModelGroup.strategy`, read by
+ * [com.openminis.app.data.GroupRoutingState]), so the screen reads and writes
+ * it through the provider repository. Everything below is a thin view over
+ * [RouteTuning]; the screen never keeps its own copy, so a write here is
+ * immediately what [com.openminis.app.gateway.router.Router] reads on the next
+ * request.
+ */
+data class GatewayRoutingState(
+    val stickyEnabled: Boolean = RouteTuning.DEFAULT_STICKY_ENABLED,
+    val stickyTtlSec: Int = (RouteParams.STICKY_TTL_MS / 1000L).toInt(),
+    val cooldownSec: Int = (RouteParams.RATE_LIMIT_DEFAULT_MS / 1000L).toInt(),
+    val backoffEnabled: Boolean = RouteTuning.DEFAULT_BACKOFF_ENABLED,
+    val breakerEnabled: Boolean = RouteTuning.DEFAULT_BREAKER_ENABLED,
+    val firstTokenSec: Int = RouteTuning.DEFAULT_FIRST_TOKEN_SEC,
 )
 
-data class GatewaySettingsState(
-    val loading: Boolean = true,
-    val error: String? = null,
-    val channels: List<ChannelEntity> = emptyList(),
-    val selectedChannelId: String? = null,
-    val accounts: List<ChannelAccountEntity> = emptyList(),
-    val mappings: List<ChannelMappingEntity> = emptyList(),
-    val health: Map<String, GatewayAccountHealth> = emptyMap(),
-)
+class GatewaySettingsViewModel : ViewModel() {
 
-class GatewaySettingsViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository: GatewayRepository =
-        GatewayRuntime.repository ?: GatewayRepository.getInstance(application.applicationContext)
-    private val _state = MutableStateFlow(GatewaySettingsState())
-    val state: StateFlow<GatewaySettingsState> = _state.asStateFlow()
+    private val _state = MutableStateFlow(read())
+    val state: StateFlow<GatewayRoutingState> = _state.asStateFlow()
 
-    init { refresh() }
+    private fun read(): GatewayRoutingState = GatewayRoutingState(
+        stickyEnabled = RouteTuning.stickyEnabled,
+        stickyTtlSec = (RouteTuning.stickyTtlMs / 1000L).toInt(),
+        cooldownSec = (RouteTuning.cooldownMs / 1000L).toInt(),
+        backoffEnabled = RouteTuning.backoffEnabled,
+        breakerEnabled = RouteTuning.breakerEnabled,
+        firstTokenSec = (RouteTuning.firstTokenOverrideMs / 1000L).toInt(),
+    )
 
-    fun refresh() = viewModelScope.launch {
-        _state.value = _state.value.copy(loading = true, error = null)
-        runCatching {
-            val channels = repository.channels().sortedWith(compareBy({ it.sortOrder }, { it.id }))
-            val selected = channels.firstOrNull { it.id == _state.value.selectedChannelId }
-                ?: channels.firstOrNull()
-            val accounts = selected?.let { repository.accountsForChannel(it.id) }.orEmpty()
-            val mappings = selected?.let { repository.mappingsForChannel(it.id) }.orEmpty()
-            val health = if (accounts.isEmpty()) emptyMap() else {
-                repository.accountHealth(accounts.map { it.id }).associateBy { it.accountId }
-            }
-            _state.value = GatewaySettingsState(
-                loading = false,
-                channels = channels,
-                selectedChannelId = selected?.id,
-                accounts = accounts.sortedWith(compareBy({ it.priority }, { it.id })),
-                mappings = mappings.sortedWith(compareBy({ it.alias }, { it.id })),
-                health = health,
-            )
-        }.onFailure { error ->
-            _state.value = _state.value.copy(
-                loading = false,
-                error = error.localizedMessage ?: error.javaClass.simpleName,
-            )
-        }
+    fun setStickyEnabled(value: Boolean) {
+        RouteTuning.setStickyEnabled(value)
+        _state.update { it.copy(stickyEnabled = value) }
     }
 
-    fun selectChannel(id: String) {
-        if (_state.value.selectedChannelId != id) {
-            _state.value = _state.value.copy(selectedChannelId = id)
-            refresh()
-        }
+    fun setCooldownSec(value: Int) {
+        RouteTuning.setCooldownSec(value)
+        _state.update { it.copy(cooldownSec = (RouteTuning.cooldownMs / 1000L).toInt()) }
     }
 
-    fun saveChannel(existing: ChannelEntity?, name: String, protocol: String, baseUrl: String, order: Int) {
-        mutate {
-            val now = System.currentTimeMillis()
-            repository.upsertChannel(
-                existing?.copy(name = name, protocol = protocol, baseUrl = baseUrl, sortOrder = order)
-                    ?: ChannelEntity(
-                        id = "ch_" + newId(), name = name, protocol = protocol,
-                        baseUrl = baseUrl, sortOrder = order, createdAt = now,
-                    ),
-            )
-        }
+    fun setBackoffEnabled(value: Boolean) {
+        RouteTuning.setBackoffEnabled(value)
+        _state.update { it.copy(backoffEnabled = value) }
     }
 
-    fun deleteChannel(id: String) = mutate { repository.deleteChannel(id) }
-
-    fun saveAccount(draft: GatewayAccountDraft) {
-        mutate {
-            val previous = draft.id?.let { repository.accountById(it) }
-            val id = draft.id ?: ("acct_" + newId())
-            val key = draft.apiKey
-            if (key.isNotBlank()) repository.putApiKey(id, key)
-            repository.upsertAccount(
-                previous?.copy(
-                    name = draft.name,
-                    priority = draft.priority,
-                    maxConcurrent = draft.maxConcurrent,
-                    keyTail = if (key.isBlank()) previous.keyTail else key.takeLast(4),
-                ) ?: ChannelAccountEntity(
-                    id = id,
-                    channelId = draft.channelId,
-                    name = draft.name,
-                    keyRef = "",
-                    keyTail = key.takeLast(4),
-                    priority = draft.priority,
-                    maxConcurrent = draft.maxConcurrent,
-                    createdAt = System.currentTimeMillis(),
-                ),
-            )
-        }
+    fun setBreakerEnabled(value: Boolean) {
+        RouteTuning.setBreakerEnabled(value)
+        _state.update { it.copy(breakerEnabled = value) }
     }
 
-    fun deleteAccount(id: String) = mutate { repository.deleteAccount(id) }
-
-    fun saveMapping(existing: ChannelMappingEntity?, channelId: String, alias: String, target: String) {
-        mutate {
-            val id = channelId + ":" + alias
-            if (existing != null && existing.id != id) repository.deleteMapping(existing.id)
-            repository.upsertModel(
-                ChannelModelEntity(id = "$channelId:$target", channelId = channelId, modelId = target),
-            )
-            repository.upsertMapping(
-                existing?.copy(id = id, alias = alias, target = target)
-                    ?: ChannelMappingEntity(
-                        id = id,
-                        channelId = channelId,
-                        alias = alias,
-                        target = target,
-                    ),
-            )
-        }
+    fun setFirstTokenSec(value: Int) {
+        RouteTuning.setFirstTokenSec(value)
+        _state.update { it.copy(firstTokenSec = (RouteTuning.firstTokenOverrideMs / 1000L).toInt()) }
     }
-
-    fun deleteMapping(id: String) = mutate { repository.deleteMapping(id) }
-
-    private fun mutate(block: suspend () -> Unit) = viewModelScope.launch {
-        _state.value = _state.value.copy(loading = true, error = null)
-        runCatching { block() }
-            .onFailure {
-                _state.value = _state.value.copy(
-                    loading = false,
-                    error = it.localizedMessage ?: it.javaClass.simpleName,
-                )
-            }
-            .onSuccess { refresh() }
-    }
-
-    private fun newId(): String = UUID.randomUUID().toString()
 }

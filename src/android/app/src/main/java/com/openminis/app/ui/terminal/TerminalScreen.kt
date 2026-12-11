@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -50,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.openminis.app.ui.glass.glassMaterial
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -200,25 +202,40 @@ fun TerminalScreen(
         }
 
         // ── Top bar ────────────────────────────────────────────────────────
+        // [T-terminal-topbar-inset-order] 这一层原来把
+        // `.windowInsetsPadding(systemBars)` 写在 `.height(52.dp)` 前面：
+        // modifier 从左往右作用，inset 的 padding 先加，再被 height(52.dp)
+        // 当成含 padding 的总高 —— 于是一条 52dp 的栏扣掉 28dp 的状态栏只剩
+        // 24dp，里面 40dp 的圆形按钮直接溢出到状态栏上（实测 ✕ 与画笔的
+        // bounds 是 y=51~105，状态栏到 y=84）。
+        // 也不能只把 inset 挪到外层就算了：那样状态栏那一条会露出终端的
+        // 纯黑底，白色状态栏图标全看不见。所以玻璃面向上铺满到屏幕顶端，
+        // inset 只作用在里面的 52dp 内容行上。
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopStart)
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .height(52.dp)
-                .background(TerminalBg),
+                .glassMaterial(shape = androidx.compose.ui.graphics.RectangleShape),
         ) {
-            TerminalTopBar(
-                onClose = {
-                    terminalSession.stop()
-                    onBack()
-                },
-                onClear = {
-                    // Kill any half-typed line + full terminal reset.
-                    terminalSession.sendRawBytes(byteArrayOf(0x15)) // Ctrl+U
-                    terminalSession.clearOutput()
-                },
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.statusBars),
+            ) {
+                Box(modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    TerminalTopBar(
+                        onClose = {
+                            terminalSession.stop()
+                            onBack()
+                        },
+                        onClear = {
+                            // Kill any half-typed line + full terminal reset.
+                            terminalSession.sendRawBytes(byteArrayOf(0x15)) // Ctrl+U
+                            terminalSession.clearOutput()
+                        },
+                    )
+                }
+            }
         }
 
         // ── Keyboard accessory bar ─────────────────────────────────────────
@@ -331,20 +348,20 @@ private fun TerminalTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(TerminalBg)
+            .background(Color.Transparent)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         CircularIconButton(
             icon = m3Icon(Icons.Default.Close),
             contentDescription = stringResource(R.string.common_close),
-            tint = TerminalFg,
+            tint = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
             onClick = onClose,
         )
         Spacer(modifier = Modifier.weight(1f))
         Text(
             stringResource(R.string.terminal_title),
-            color = TerminalFg,
+            color = androidx.compose.material3.MaterialTheme.colorScheme.onSurface,
             style = TextStyle(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontSize = 16.sp,
@@ -400,7 +417,7 @@ private fun KeyboardAccessoryBar(
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(AccessoryBg),
+            .glassMaterial(role = com.openminis.app.ui.glass.GlassRole.Strong),
     ) {
         Row(
             modifier = Modifier

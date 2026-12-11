@@ -102,11 +102,15 @@ internal fun MCPMergedServerList(
                     // technical id written to servers.json — the id stays
                     // visible in the edit sheet.
                     title = preset.name,
-                    helpText = preset.description,
                     checked = false,
                     enabled = !busy,
                     onCheckedChange = toggle,
                     showDivider = showDivider,
+                    // [T-mcp-preset-help] m22546：每一台服务器是干什么的，
+                    // 收进 ? 而不是印在行下 —— 名字一行能读懂的不占版面，
+                    // 读完还想多知道的（远程还内置、零依赖要 python3）才
+                    // 值得一次额外点击。
+                    helpText = preset.description,
                 )
             } else {
                 // Once the preset exists, keep the same entry points the old
@@ -115,8 +119,8 @@ internal fun MCPMergedServerList(
                 // actions behind a switch.
                 SettingsRow(
                     title = preset.name,
-                    helpText = preset.description,
                     showDivider = showDivider,
+                    helpText = preset.description,
                     onClick = { onEditServer(existing) },
                     trailing = { ServerTrailing(existing, toggle, { onOpenTools(existing) }, enabled = !busy) },
                 )

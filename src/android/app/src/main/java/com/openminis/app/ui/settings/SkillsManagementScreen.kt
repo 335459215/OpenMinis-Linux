@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.FiberManualRecord
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,9 +53,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import com.openminis.app.ui.components.DialogTextField
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -314,7 +314,6 @@ fun SkillsManagementScreen(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
     }
 
     if (showAddMenu) {
@@ -894,7 +893,6 @@ fun SkillDetailScreen(
                 Text(stringResource(R.string.skill_detail_delete))
             }
 
-            Spacer(Modifier.height(32.dp))
         }
     }
 

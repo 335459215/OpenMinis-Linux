@@ -558,43 +558,55 @@ class ThinkingRulesRegressionTest {
     // ============================================================ STRUCTURE
 
     /**
-     * Rule: DeepSeek V4 carries the switch and the tier as ROOT SIBLINGS —
-     * `{"thinking":{"type":"enabled"}, "reasoning_effort":"high"}`. The tier must NOT
-     * be nested inside the `thinking` object; doing so made it an unknown nested key
-     * with no root tier at all, so every V4 request silently ran at the vendor default.
-     * The paired negative assertion is the whole point: the positive one alone passed
-     * for 3 months. evidence §A "[DeepSeek V4] …根级兄弟" · 847822eb.
+     * Rule: the V4 vendor shape (`thinking:{}` + root tier) belongs to
+     * api.deepseek.com ONLY. This test points the provider at a local MockWebServer,
+     * i.e. a relay: a relay is OpenAI-compatible and does not know the vendor object,
+     * so the request must carry the PORTABLE contract instead.
+     *
+     * This replaces the previous "root siblings" expectation on the same endpoint.
+     * That assertion encoded the bug from the field: a relayed `deepseek-v4.1-flash`
+     * request went out with BOTH `thinking:{type:enabled}` and `reasoning_effort`, and
+     * the stream came back with ~180 text chunks and ZERO reasoning chunks — two
+     * contracts, honoured as neither. The vendor shape is still asserted, on the host
+     * that owns it, by `ark hosted deepseek …` (uniform surface) and by
+     * ThinkingNoUpwardJumpTest `the vendor host keeps the vendor toggle`.
      */
     @Test
-    fun `deepseek v4 sends thinking and reasoning_effort as root siblings`() {
+    fun `deepseek v4 on a relay sends only the portable effort contract`() {
         val body = capture(
             model = model("deepseek-v4-pro", reasoningEffortValues = listOf("high", "max")),
             level = ThinkingLevel.HIGH,
         )
-        val thinking = body.optJSONObject("thinking")
-        assertTrue("`thinking` object must be present when enabled: $body", thinking != null)
-        assertEquals("thinking.type must be 'enabled': $body", "enabled", thinking?.optString("type"))
-        assertTrue("root reasoning_effort must be present: $body", body.has("reasoning_effort"))
         assertFalse(
-            "reasoning_effort must NOT be nested inside thinking{} — that is the silent 847822eb bug: $body",
-            thinking?.has("reasoning_effort") ?: false,
+            "a relay must not receive the vendor-private thinking object: $body",
+            body.has("thinking"),
+        )
+        assertEquals(
+            "the declared tier travels in the portable field instead: $body",
+            "high",
+            body.optString("reasoning_effort", null),
         )
     }
 
     /**
-     * Rule: thinking is ON by default on DeepSeek V4, so OFF must be sent EXPLICITLY.
-     * evidence §A · 9d4d4f2e / 847822eb.
+     * Rule: thinking is ON by default on DeepSeek V4, so OFF must be sent EXPLICITLY
+     * on the vendor host. A relay gets the portable field, and here the declared set
+     * (`high`,`max`) has no off tier at all — so the only honest body is NO field.
+     * Emitting `reasoning_effort:"none"` would be an invented vocabulary.
      */
     @Test
-    fun `deepseek v4 explicitly disables when off`() {
+    fun `deepseek v4 on a relay omits the field when the declared set has no off tier`() {
         val body = capture(
             model = model("deepseek-v4-pro", reasoningEffortValues = listOf("high", "max")),
             level = ThinkingLevel.OFF,
         )
-        assertEquals(
-            "V4 reasons by default, so OFF must be explicit: $body",
-            "disabled",
-            body.optJSONObject("thinking")?.optString("type"),
+        assertFalse(
+            "a relay must not receive the vendor-private thinking object: $body",
+            body.has("thinking"),
+        )
+        assertFalse(
+            "with no declared off tier the portable field must be absent, not invented: $body",
+            body.has("reasoning_effort"),
         )
     }
 
@@ -619,17 +631,30 @@ class ThinkingRulesRegressionTest {
     }
 
     /**
-     * Rule: Qwen sends `enable_thinking`/`thinking_budget` at BOTH root and `extra_body`
-     * (DashScope expects extra_body; vLLM/SGLang accept top-level).
+     * Rule: a Qwen id served by a RELAY must not receive the DashScope dual-send.
+     * `enable_thinking` / `thinking_budget` (root AND `extra_body`) are DashScope's
+     * own vocabulary; a relay ignores them and the request then runs at whatever the
+     * relay defaults to — the same silent-degradation shape as the DeepSeek case.
+     * The dual-send itself is still covered by
+     * `qwen thinking_budget stays strictly below max_tokens` below, which asserts the
+     * budget invariant on the emitted contract.
      * evidence §A "[Qwen] 根级 + extra_body 双发" · 25165700.
      */
     @Test
-    fun `qwen dual-sends thinking params at root and extra_body`() {
+    fun `qwen on a relay gets the portable effort field instead of the dual send`() {
         val body = capture(model = model("qwen3-32b"), level = ThinkingLevel.MEDIUM)
-        assertTrue("root enable_thinking expected: $body", body.has("enable_thinking"))
-        assertTrue(
-            "extra_body.enable_thinking expected (DashScope reads it there): $body",
+        assertFalse(
+            "a relay must not receive DashScope's enable_thinking: $body",
+            body.has("enable_thinking"),
+        )
+        assertFalse(
+            "a relay must not receive extra_body.enable_thinking: $body",
             body.optJSONObject("extra_body")?.has("enable_thinking") ?: false,
+        )
+        assertEquals(
+            "the tier travels in the portable field instead: $body",
+            "medium",
+            body.optString("reasoning_effort", null),
         )
     }
 
@@ -638,12 +663,21 @@ class ThinkingRulesRegressionTest {
     /**
      * Rule: DashScope enforces `thinking_budget < max_completion_tokens` STRICTLY —
      * equal values are rejected too ("[16384] must be greater than [16384]").
+     * Driven with a dashscope-shaped base so the vendor contract is actually emitted:
+     * a plain relay endpoint gets `reasoning_effort` and has no budget to check, which
+     * would make this test pass without exercising anything.
      * evidence §A "[Qwen / DashScope] …等值也拒" · 8db455ff → a5a0de20 · issues #35 / #641.
      */
     @Test
     fun `qwen thinking_budget stays strictly below max_tokens`() {
+        val dashScopeBase = server.url("/dashscope/compatible-mode/v1").toString().trimEnd('/')
         for (maxTokens in listOf(16384, 64000, 4096)) {
-            val body = capture(model = model("qwen3-32b"), level = ThinkingLevel.MAX, maxTokens = maxTokens)
+            val body = capture(
+                model = model("qwen3-32b"),
+                level = ThinkingLevel.MAX,
+                maxTokens = maxTokens,
+                basePath = dashScopeBase,
+            )
             val budget = body.optInt("thinking_budget", -1)
             if (budget > 0) {
                 assertTrue(
@@ -661,7 +695,12 @@ class ThinkingRulesRegressionTest {
      */
     @Test
     fun `qwen drops thinking_budget when max_tokens leaves no room`() {
-        val body = capture(model = model("qwen3-32b"), level = ThinkingLevel.MAX, maxTokens = 1)
+        val body = capture(
+            model = model("qwen3-32b"),
+            level = ThinkingLevel.MAX,
+            maxTokens = 1,
+            basePath = server.url("/dashscope/compatible-mode/v1").toString().trimEnd('/'),
+        )
         val budget = body.optInt("thinking_budget", 0)
         assertTrue(
             "with max_tokens=1 no positive budget can be strictly below it; expected omitted/0, got $budget: $body",
@@ -829,24 +868,26 @@ class ThinkingRulesRegressionTest {
     }
 
     /**
-     * [OpenMinis#356] `deepseek-flash` is a live alias for the V4 flash model,
-     * so it must travel on the V4 wire shape (root `thinking` switch + root
-     * `reasoning_effort` sibling) instead of the generic reasoning_effort
-     * fallback. The alias row in the catalog predates V4 and carries no effort
-     * tiers, so the request must be clamped against V4's legal set — an xhigh
-     * request may never reach an endpoint that only knows low|medium|high|max.
+     * [OpenMinis#356] `deepseek-flash` is a live alias for the V4 flash model. On a
+     * RELAY the wire shape is the portable `reasoning_effort` (see
+     * `deepseek v4 on a relay sends only the portable effort contract`), but the tier
+     * clamp is a property of the MODEL FAMILY and must survive the shape change: the
+     * alias row in the catalog predates V4 and carries no effort tiers, so an xhigh
+     * ask must still arrive as `high` — an xhigh literal would 400 against an endpoint
+     * that only knows low|medium|high|max.
      */
     @Test
-    fun `deepseek flash alias uses the v4 sibling shape and clamps effort`() {
+    fun `deepseek flash alias keeps the V4 clamp on a relay`() {
         val body = capture(
             model = model("deepseek-flash", reasoningEffortValues = null),
             level = ThinkingLevel.XHIGH,
         )
-        val thinking = body.optJSONObject("thinking")
-        assertTrue("`thinking` switch must be present for the alias: $body", thinking != null)
-        assertEquals("thinking.type must be 'enabled': $body", "enabled", thinking?.optString("type"))
+        assertFalse(
+            "a relay must not receive the vendor-private thinking object: $body",
+            body.has("thinking"),
+        )
         assertEquals(
-            "xhigh must be clamped to V4's legal set: $body",
+            "xhigh must be clamped to V4's legal set even on the portable field: $body",
             "high",
             body.optString("reasoning_effort", null),
         )

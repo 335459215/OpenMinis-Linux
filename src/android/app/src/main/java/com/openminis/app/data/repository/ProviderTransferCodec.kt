@@ -289,9 +289,8 @@ object ProviderTransferCodec {
      *
      * Non-conflicting labels pass through unchanged, so re-importing a
      * document whose providers are all absent reproduces the original names
-     * exactly. (Built-in free lanes are excluded at export time — they are
-     * re-seeded by the build itself and would collide on every fresh
-     * install.)
+     * exactly. (Rows the build seeds itself are excluded at export time —
+     * importing them would collide with their stable identities.)
      *
      * @param existingKeys set of lowercase ("label","type") pairs already stored.
      */

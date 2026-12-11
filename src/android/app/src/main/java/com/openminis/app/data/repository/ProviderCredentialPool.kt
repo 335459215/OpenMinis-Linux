@@ -127,10 +127,7 @@ internal class ProviderCredentialPool(private val context: Context) {
         val validFingerprints = keys.mapTo(HashSet()) {
             com.openminis.app.provider.ProviderKeyGate.fingerprint(it)
         }
-        cooldownUntil.keys.removeIf { key ->
-            val (id, fp) = parseCooldownKey(key) ?: return@removeIf true
-            id == instanceId && fp !in validFingerprints
-        }
+        cooldowns.retain(instanceId, validFingerprints)
     }
 
     // ── rotation ────────────────────────────────────────────────────────
@@ -139,10 +136,8 @@ internal class ProviderCredentialPool(private val context: Context) {
     private val cursors = ConcurrentHashMap<String, AtomicInteger>()
 
     /** Runtime cooldown map: "instanceId#index" → cooled-until epoch ms. */
-    private val cooldownUntil = ConcurrentHashMap<String, Long>()
+    private val cooldowns = CredentialCooldowns()
 
-    /** Last picked (instanceId, index) for error-path attribution. */
-    private val lastPickInfo = ConcurrentHashMap<String, Int>()
 
     /**
      * Round-robin pick the next live key for [instanceId].
@@ -160,13 +155,12 @@ internal class ProviderCredentialPool(private val context: Context) {
     fun pick(instanceId: String, nowMs: Long = System.currentTimeMillis()): Pair<String, Int>? {
         val current = keys(instanceId)
         if (current.isEmpty()) {
-            lastPickInfo.remove(instanceId)
             return null
         }
         // Callers that only have ONE key still use this path — the
         // single-request-pick version: the pool could be size 1 transiently
         // (e.g. user removed the only extra) and still valid for rotation.
-        val cooldownForKey = { k: String -> cooldownUntil[cooldownKey(instanceId, k)] ?: 0L }
+        val cooldownForKey = { k: String -> cooldowns.until(instanceId, com.openminis.app.provider.ProviderKeyGate.fingerprint(k)) }
         val cursor = cursors.getOrPut(instanceId) { AtomicInteger(0) }
         val poolMode = mode(instanceId)
         // [T-credential-pool-mode] Dispatch on the persisted mode. ROUND_ROBIN
@@ -197,21 +191,23 @@ internal class ProviderCredentialPool(private val context: Context) {
             val actualIdx = fallbackIndex.coerceIn(current.indices)
             current[actualIdx] to actualIdx
         }
-        lastPickInfo[instanceId] = idx
         return key to idx
     }
 
-    /** Return the index last picked for [instanceId], or null. */
-    fun lastPick(instanceId: String): Int? = lastPickInfo[instanceId]
 
     /**
      * Park [key] (by CONTENT, see [T-credential-cooldown-by-content]) until
      * [untilMs]. Any earlier cooldown for the same key is extended.
      */
     fun markCooled(instanceId: String, key: String, untilMs: Long) {
-        val ck = cooldownKey(instanceId, key)
-        cooldownUntil[ck] = maxOf(cooldownUntil[ck] ?: 0L, untilMs)
+        cooldowns.mark(instanceId, com.openminis.app.provider.ProviderKeyGate.fingerprint(key), untilMs)
     }
+
+    /** Completion uses the fingerprint captured by the actual provider, never a mutable pool index. */
+    fun markCooledFingerprint(instanceId: String, fingerprint: String, untilMs: Long) {
+        cooldowns.mark(instanceId, fingerprint, untilMs)
+    }
+    fun cooldownUntil(instanceId: String, fingerprint: String): Long = cooldowns.until(instanceId, fingerprint)
 
     /**
      * Positional form for SIBLING-pool cooldown only: the sibling's stored
@@ -227,32 +223,14 @@ internal class ProviderCredentialPool(private val context: Context) {
     // ── test support ────────────────────────────────────────────────────
     fun resetForTest() {
         cursors.clear()
-        cooldownUntil.clear()
-        lastPickInfo.clear()
+        cooldowns.clear()
     }
 
     // ── internals ───────────────────────────────────────────────────────
 
-    /**
-     * [T-credential-cooldown-by-content] Cooldown keys are
-     * `"instanceId#<key fingerprint>"` — NOT the positional index. A
-     * positional key changes meaning the moment the user deletes or reorders
-     * a slot: after deleting the head of `[A,B,C]`, index 1 used to hand B's
-     * 30-minute cooldown to the perfectly healthy C.
-     */
-    private fun cooldownKey(instanceId: String, key: String) =
-        "$instanceId#${com.openminis.app.provider.ProviderKeyGate.fingerprint(key)}"
-
-    private fun parseCooldownKey(raw: String): Pair<String, String>? {
-        val split = raw.split("#", limit = 2)
-        if (split.size < 2) return null
-        return split[0] to split[1]
-    }
-
     private fun pruneFor(instanceId: String) {
         cursors.remove(instanceId)
-        lastPickInfo.remove(instanceId)
-        cooldownUntil.keys.removeIf { parseCooldownKey(it)?.first == instanceId }
+        cooldowns.clear(instanceId)
     }
 }
 
@@ -392,5 +370,8 @@ fun ProviderRepository.requestCredential(instance: ProviderInstance): Pair<Strin
     configStore.requestCredential(instance)
 
 /** Error-path cooldown for the key this instance last served. */
-fun ProviderRepository.markCredentialCooled(instanceId: String, error: LLMError) =
-    configStore.markCredentialCooled(instanceId, error)
+fun ProviderRepository.markCredentialCooled(instanceId: String, fingerprint: String, error: LLMError) =
+    configStore.markCredentialCooled(instanceId, fingerprint, error)
+
+fun ProviderRepository.credentialCooldownUntil(instanceId: String, fingerprint: String): Long =
+    configStore.credentialCooldownUntil(instanceId, fingerprint)

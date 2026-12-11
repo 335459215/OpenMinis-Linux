@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
@@ -50,14 +52,10 @@ import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.repository.ProviderRepository
-import com.openminis.app.provider.BuiltinFreeLane
-import com.openminis.app.provider.BuiltinFreeLanes
-import com.openminis.app.data.repository.restoreBuiltInFreeLaneAndRefresh
 import com.openminis.app.R
 import kotlinx.coroutines.launch
 import java.util.UUID
 import com.openminis.app.ui.components.MinisButton
-import com.openminis.app.ui.components.RowLabel
 import com.openminis.app.ui.components.SectionTextField
 import com.openminis.app.ui.theme.m3Icon
 import com.openminis.app.ui.theme.IosGreen
@@ -66,6 +64,12 @@ private enum class AddProviderStep {
     CHOOSE_TYPE,
     CHOOSE_CREDENTIAL,
     CONFIGURE,
+    // [T-module-channel-add-flow] Module channels are picked and signed in inside this
+    // screen rather than by jumping to the channel Activity: the add flow owns the list
+    // of bundled modules, and the user asked to see them here, pick one, then land on
+    // that module's own sign-in page.
+    MODULE_LIST,
+    MODULE_LOGIN,
 }
 
 @Composable
@@ -74,9 +78,6 @@ fun AddProviderScreen(
     onBack: () -> Unit,
     onSaved: () -> Unit,
 ) {
-    // Read for one purpose: whether the built-in Zen free lane is missing,
-    // which is the only case where the add-provider list offers to put it back.
-    val config by providerRepository.config.collectAsStateWithLifecycle()
     var step by remember { mutableStateOf(AddProviderStep.CHOOSE_TYPE) }
     var selectedType by remember { mutableStateOf<ProviderType?>(null) }
     var selectedCredential by remember { mutableStateOf<ProviderCredential?>(null) }
@@ -86,12 +87,27 @@ fun AddProviderScreen(
     var selectedVoiceTemplate by remember {
         mutableStateOf<com.openminis.app.data.model.VoiceProviderTemplate?>(null)
     }
+    // [T-module-channel-add-flow] The module the user picked from the bundled catalog.
+    var selectedModule by remember { mutableStateOf<com.openminis.app.a2a.channels.A2aChannel?>(null) }
+    // [T-add-provider-three-groups] True when the flow came in through the
+    // 自定义中转 row. That row reuses the openAI wire protocol (there is nothing
+    // else to speak), so this flag is the only thing that keeps the configure
+    // screen from presenting itself as an OpenAI preset.
+    var selectedCustomRelay by remember { mutableStateOf(false) }
 
     // Unified back handler: reuse each step's onBack so predictive-back gesture
     // and the top-bar arrow behave identically (go back to prior step, not exit).
     val handleBack: () -> Unit = {
         when (step) {
             AddProviderStep.CHOOSE_TYPE -> onBack()
+            AddProviderStep.MODULE_LIST -> {
+                step = AddProviderStep.CHOOSE_TYPE
+                selectedModule = null
+            }
+            AddProviderStep.MODULE_LOGIN -> {
+                selectedModule = null
+                step = AddProviderStep.MODULE_LIST
+            }
             AddProviderStep.CHOOSE_CREDENTIAL -> {
                 step = AddProviderStep.CHOOSE_TYPE
                 selectedType = null
@@ -99,10 +115,14 @@ fun AddProviderScreen(
             AddProviderStep.CONFIGURE -> {
                 // Voice-template entry skipped the credential step entirely —
                 // back returns straight to the type/template list.
-                if (selectedVoiceTemplate != null) {
+                // [T-add-provider-three-groups] Same for the custom-relay row: it
+                // forced apiKey and never showed a credential picker, so sending
+                // the user back into one would be a step they never took.
+                if (selectedVoiceTemplate != null || selectedCustomRelay) {
                     step = AddProviderStep.CHOOSE_TYPE
                     selectedType = null
                     selectedVoiceTemplate = null
+                    selectedCustomRelay = false
                 } else {
                     val creds = availableCredentials(selectedType!!)
                     if (creds.size == 1) {
@@ -142,12 +162,22 @@ fun AddProviderScreen(
                 selectedCredential = ProviderCredential.apiKey
                 step = AddProviderStep.CONFIGURE
             },
-            missingFreeLane = BuiltinFreeLanes.ALL.firstOrNull { builtin ->
-                config.instances.none { it.id == builtin.instanceId } },
-            onPickFreeLane = {
-                providerRepository.restoreBuiltInFreeLaneAndRefresh(it)
-                onSaved()
+            // [T-add-provider-three-groups] Custom relay jumps straight to
+            // configure as OpenAI-compatible, skipping the credential picker:
+            // a custom endpoint has no OAuth path and no default label to
+            // inherit — every field starts empty on purpose.
+            onSelectCustomRelay = {
+                selectedType = ProviderType.openAI
+                selectedCredential = ProviderCredential.apiKey
+                selectedCustomRelay = true
+                step = AddProviderStep.CONFIGURE
             },
+            // [T-module-channel-add-flow] Straight into the bundled module list: the user
+            // picks a module here, then signs in on that module's own page. Signing in is
+            // what makes the gateway deploy the channel, so it appears on the provider
+            // list right after this screen closes.
+            onOpenModuleChannels = { step = AddProviderStep.MODULE_LIST },
+
         )
         AddProviderStep.CHOOSE_CREDENTIAL -> ChooseCredentialScreen(
             providerType = selectedType!!,
@@ -162,8 +192,26 @@ fun AddProviderScreen(
             credentialType = selectedCredential!!,
             providerRepository = providerRepository,
             voiceTemplate = selectedVoiceTemplate,
+            // [T-add-provider-three-groups] The custom-relay row forces openAI as the
+            // wire protocol, but the screen must not then title itself "配置 OpenAI"
+            // and pre-fill a label called "OpenAI": the user picked 自定义中转, and a
+            // custom endpoint inherits nothing from a vendor.
+            customRelay = selectedCustomRelay,
             onBack = handleBack,
             onSaved = onSaved,
+        )
+        // [T-module-channel-add-flow] Two new steps: pick a bundled module, then sign it in.
+        AddProviderStep.MODULE_LIST -> ModuleChannelPickerScreen(
+            onBack = handleBack,
+            onPick = { channel ->
+                selectedModule = channel
+                step = AddProviderStep.MODULE_LOGIN
+            },
+        )
+        AddProviderStep.MODULE_LOGIN -> ModuleChannelLoginScreen(
+            channel = selectedModule!!,
+            onBack = handleBack,
+            onSignedIn = onSaved,
         )
     }
 }
@@ -176,23 +224,44 @@ private fun ChooseProviderScreen(
     onBack: () -> Unit,
     onSelect: (ProviderType) -> Unit,
     onSelectVoiceTemplate: (com.openminis.app.data.model.VoiceProviderTemplate) -> Unit = {},
-    // Built-in Zen free lane: offered only while this device has no such
-    // instance, so a user-built Zen provider holding a real key never shows it.
-    missingFreeLane: BuiltinFreeLane? = null,
-    onPickFreeLane: (BuiltinFreeLane) -> Unit = {},
+    // [T-add-provider-three-groups] Module channels are not ProviderInstances:
+    // they are a2a channels whose accounts hold cookies/tokens. The row leaves
+    // this screen entirely (it opens the channel list), so the caller supplies
+    // the navigation, not the type list.
+    onOpenModuleChannels: () -> Unit = {},
+    // Custom relay: an OpenAI-compatible endpoint the user names and fills in
+    // from scratch — straight to configure, no credential picker.
+    onSelectCustomRelay: () -> Unit = {},
+
 ) {
     SettingsScaffold(
         title = stringResource(R.string.provider_list_add_provider),
         onBack = onBack,
     ) {
+        // [T-add-provider-three-groups] Three groups, eight rows: the six
+        // API-compatible providers, one module-channel row, one custom-relay
+        // row. The gateway is deliberately absent — it is the routing layer
+        // every channel already passes through, not something a user adds.
+        //
+        // [T-add-provider-no-help-bubble] No footer, so the group heading is a
+        // plain label. The ? that carried "you can add several instances of the
+        // same provider" sat alone beside a two-character heading and read as a
+        // question about the page rather than an answer; the row subtitles now
+        // say what each protocol reaches, which is the fact worth surfacing.
         SettingsSection(
-            header = stringResource(R.string.add_provider_choose_provider),
-            footer = stringResource(R.string.add_provider_you_can_add_multiple_instances_of_the_sa),
+            header = stringResource(R.string.add_provider_regular_providers),
         ) {
             providerDisplayOrder.forEachIndexed { index, type ->
+                // [T-add-provider-plain-titles] Product names only. The
+                // "/ Compatible API" suffix made "Anthropic / Compatible API"
+                // three characters longer than the OpenAI row, so it wrapped to
+                // two lines while every other row stayed on one — one row in
+                // six taller than its neighbours, for a fact the footer below
+                // already states ("OpenAI and Anthropic also accept compatible
+                // third-party endpoints") and the ? bubble repeats per row.
                 val displayTitle = when (type) {
-                    ProviderType.openAI -> "OpenAI / Compatible API"
-                    ProviderType.anthropic -> "Anthropic / Compatible API"
+                    ProviderType.openAI -> "OpenAI"
+                    ProviderType.anthropic -> "Anthropic"
                     ProviderType.gemini -> "Google Gemini"
                     ProviderType.openRouter -> "OpenRouter"
                     ProviderType.xAI -> "xAI (Grok)"
@@ -226,16 +295,62 @@ private fun ChooseProviderScreen(
                 val (icon, iconColor) = providerIcon(type).let { (i, c) -> m3Icon(i) to c }
                 SettingsRow(
                     title = displayTitle,
-                    helpText = stringResource(subtitleRes),
+                    // [T-add-provider-row-subtitle] Wire the copy that was
+                    // already computed two lines up. Without it the six rows
+                    // read as six product names, and the only thing separating
+                    // OpenAI from Anthropic — which vendors each protocol
+                    // actually reaches — was buried in the section's ? bubble
+                    // behind a paragraph about multiple instances.
+                    subtitle = stringResource(subtitleRes),
                     icon = icon,
                     iconColor = iconColor,
                     onClick = { onSelect(type) },
-                    // No longer the section's last row: the Zen free-lane row
-                    // follows when the device is missing that instance.
                     showDivider = true,
                 )
             }
-            FreeLanePresetRow(builtin = missingFreeLane, onPick = onPickFreeLane)
+        }
+
+        // [T-add-provider-three-groups] Module channels: login by SMS code,
+        // token or cookie. These are a2a channels with account pools, not
+        // ProviderInstances — the row hands off to the channel list instead of
+        // picking a ProviderType. Offered even when no channel is deployed yet,
+        // because this is the only way to reach the login flow.
+        SettingsSection(header = stringResource(R.string.add_provider_module_channels)) {
+            SettingsRow(
+                title = stringResource(R.string.add_provider_module_channels_action),
+                // [T-add-provider-row-subtitle] Was the section's ? bubble. The
+                // one fact that separates this row from the six above it — no
+                // API key, you log in instead — is worth one visible line, not a
+                // tap; it also keeps this row shaped like the six above it, which
+                // now carry their own subtitle.
+                subtitle = stringResource(R.string.add_provider_module_channels_subtitle),
+                icon = m3Icon(Icons.Outlined.Extension),
+                onClick = onOpenModuleChannels,
+                showDivider = false,
+            )
+        }
+
+        // [T-add-provider-three-groups] Custom relay: a user-named endpoint with
+        // its own key — the same OpenAI-compatible configure screen, entered
+        // with nothing pre-filled so every field starts empty.
+        SettingsSection(header = stringResource(R.string.add_provider_custom_group)) {
+            SettingsRow(
+                title = stringResource(R.string.add_provider_custom_relay),
+                // [T-add-provider-row-subtitle] The one row on this page with no
+                // second line said less than the six product names above it,
+                // which now each explain what they reach. This sentence is the
+                // difference the user is choosing between — blank fields you
+                // fill in yourself — and it was sitting unused in strings.xml.
+                subtitle = stringResource(R.string.add_provider_custom_relay_subtitle),
+                // [T-add-provider-distinct-icons] Hub, not AltRoute: OpenRouter
+                // sits two cards up with the same forked arrow (mirrored), and
+                // on this page they read as the same destination. A hub is what
+                // a self-hosted relay actually is — one endpoint in front of
+                // many upstreams.
+                icon = m3Icon(Icons.Outlined.Hub),
+                onClick = onSelectCustomRelay,
+                showDivider = false,
+            )
         }
 
         // [T-android-provider-voice] Voice Chat Providers — one row per voice
@@ -267,7 +382,6 @@ private fun ChooseProviderScreen(
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -286,10 +400,11 @@ private fun ChooseCredentialScreen(
         title = stringResource(R.string.add_provider_auth_method),
         onBack = onBack,
     ) {
-        SettingsSection(
-            header = stringResource(R.string.add_provider_choose_authentication),
-            footer = stringResource(R.string.add_provider_pick_the_auth_method_that_matches_your_a),
-        ) {
+        // [T-auth-page-plain-rows] No section heading and no footer. The title
+        // one centimetre above already says 认证方式, and the footer explained
+        // OAuth-vs-key to someone looking at two rows labelled OAuth and
+        // API 密钥 whose own subtitles say which one signs in where.
+        SettingsSection {
             credentials.forEachIndexed { index, credential ->
                 val (title, description, icon) = when (credential) {
                     ProviderCredential.apiKey -> Triple(
@@ -305,14 +420,18 @@ private fun ChooseCredentialScreen(
                 }
                 SettingsRow(
                     title = title,
-                    helpText = description,
+                    // [T-add-provider-row-subtitle] Same omission as the six
+                    // provider rows: `description` was resolved from
+                    // apiKeyDescription/oauthDescription and then dropped, so
+                    // the only thing telling these two rows apart sat in the
+                    // section's ? bubble.
+                    subtitle = description,
                     icon = icon,
                     onClick = { onSelect(credential) },
                     showDivider = index < credentials.size - 1,
                 )
             }
         }
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -329,14 +448,21 @@ private fun ConfigureProviderScreen(
     credentialType: ProviderCredential,
     providerRepository: ProviderRepository,
     voiceTemplate: com.openminis.app.data.model.VoiceProviderTemplate? = null,
+    // [T-add-provider-three-groups] Entered through the 自定义中转 row: keep the
+    // title and the default label vendor-neutral instead of borrowing OpenAI's.
+    customRelay: Boolean = false,
     onBack: () -> Unit,
     onSaved: () -> Unit,
 ) {
     // Compute default label with auto-increment (e.g. "OpenAI", "OpenAI 2", ...)
     // A voice template preseeds its vendor name instead of the protocol name.
+    // [T-add-provider-three-groups] A custom relay preseeds NOTHING: the row
+    // promises every field starts empty, so the label stays blank and the user
+    // decides. The blank-save fallback below is 「自定义中转」, not "OpenAI".
     val config by providerRepository.config.collectAsStateWithLifecycle()
-    val defaultLabel = remember(config) {
-        uniqueInstanceLabel(config.instances.map { it.label }.toSet(), voiceTemplate?.name ?: providerType.displayName)
+    val customRelayName = stringResource(R.string.add_provider_custom_relay)
+    val defaultLabel = remember(config, customRelay) {
+        if (customRelay) "" else uniqueInstanceLabel(config.instances.map { it.label }.toSet(), voiceTemplate?.name ?: providerType.displayName)
     }
 
     var label by remember { mutableStateOf(defaultLabel) }
@@ -353,25 +479,38 @@ private fun ConfigureProviderScreen(
     var apiKey by remember { mutableStateOf("") }
     var customBaseURL by remember { mutableStateOf(voiceTemplate?.baseURL ?: "") }
 
+    // [T-voice-template-title] A voice template rides on a protocol type — its
+    // `providerType` is openAI or anthropic purely because that is the wire
+    // format the vendor speaks. Titling the page from that type announced
+    // "配置 OpenAI" to someone who had just tapped ElevenLabs, and the vendor
+    // name was the only thing they recognised on the screen.
+    val configuredName = when {
+        customRelay -> customRelayName
+        voiceTemplate != null -> voiceTemplate.name
+        else -> providerType.displayName
+    }
     SettingsScaffold(
-        title = stringResource(R.string.add_provider_configure_provider, providerType.displayName),
+        title = stringResource(R.string.add_provider_configure_provider, configuredName),
         onBack = onBack,
     ) {
         // Identity section — Label only. Each provider auto-suggests a
         // unique label so users don't have to type one for the common case.
+        // [T-identity-named-once] The header already names this field ("标识"),
+        // and a RowLabel inside repeated it under a different word ("标签") one
+        // line lower — one field, two names, three centimetres apart. The only
+        // row in the card is the field itself, so the header carries the name.
         SettingsSection(
             header = stringResource(R.string.add_provider_identity),
             footer = stringResource(R.string.add_provider_the_label_is_shown_in_the_provider_list_),
         ) {
             SettingsCardBlock {
-                RowLabel(text = stringResource(R.string.provider_detail_label))
                 SectionTextField(
                     value = label,
                     onValueChange = {
                         label = it
                         labelEdited = true
                     },
-                    placeholder = providerType.displayName,
+                    placeholder = if (customRelay) customRelayName else providerType.displayName,
                     singleLine = true,
                 )
             }
@@ -388,6 +527,12 @@ private fun ConfigureProviderScreen(
                 providerRepository = providerRepository,
                 initialAppendV1 = voiceTemplate?.appendV1,
                 onVendorLabelPicked = onVendorLabelPicked,
+                blankLabelFallback = if (customRelay) customRelayName else providerType.displayName,
+                // [T-add-provider-three-groups] 自定义中转 has no vendor to inherit
+                // from: no preset chips, no default endpoint, and the endpoint is
+                // required rather than "leave blank and we fill it in".
+                customRelay = customRelay,
+                isVoiceTemplate = voiceTemplate != null,
                 onSaved = onSaved,
             )
             ProviderCredential.oauth -> OAuthConfigSection(
@@ -398,476 +543,6 @@ private fun ConfigureProviderScreen(
             )
         }
 
-        Spacer(Modifier.height(24.dp))
     }
 }
 
-@Composable
-private fun ColumnScope.ApiKeyConfigSection(
-    providerType: ProviderType,
-    label: String,
-    apiKey: String,
-    onApiKeyChange: (String) -> Unit,
-    customBaseURL: String,
-    onCustomBaseURLChange: (String) -> Unit,
-    providerRepository: ProviderRepository,
-    // [T-android-provider-voice] Voice templates carry their own v1-suffix
-    // policy (e.g. MiMo appends /v1, ElevenLabs must not). null = type default.
-    initialAppendV1: Boolean? = null,
-    onVendorLabelPicked: (String) -> Unit = {},
-    onSaved: () -> Unit,
-) {
-    val scope = rememberCoroutineScope()
-    var showApiKeyPlaintext by remember { mutableStateOf(false) }
-    // [OpenMinis#306] Non-null when addInstance refused (config not loaded);
-    // surfaced instead of silently navigating away.
-    var saveError by remember { mutableStateOf<String?>(null) }
-    var appendV1Suffix by remember {
-        mutableStateOf(initialAppendV1 ?: (providerType != ProviderType.gemini))
-    }
-    // OpenAI API Format: false = Chat Completions, true = Responses API
-    var useResponsesAPI by remember { mutableStateOf(false) }
-    val keyFocusRequester = remember { FocusRequester() }  // [T-android-vendor-presets] vendor-chip focus target
-
-    // ── Credential ──────────────────────────────────────────────────────
-    val keyPlaceholder = when (providerType) {
-        ProviderType.anthropic -> "sk-ant-..."
-        ProviderType.openAI -> "sk-..."
-        ProviderType.gemini -> "Gemini API Key..."
-        ProviderType.openRouter -> "sk-or-..."
-        ProviderType.xAI -> "xai-..."
-        ProviderType.kimiCode -> "sk-..."
-        ProviderType.openAIResponses -> "sk-..."
-        ProviderType.gateway -> ""
-        ProviderType.antigravity,
-        ProviderType.unsupported -> "API Key..."
-    }
-    SettingsSection(
-        header = stringResource(R.string.add_provider_credential),
-        footer = stringResource(R.string.add_provider_your_key_is_stored_securely_in_encrypted),
-    ) {
-        SettingsCardBlock {
-            RowLabel(text = stringResource(R.string.provider_list_api_key))
-            SectionTextField(
-                value = apiKey,
-                onValueChange = onApiKeyChange,
-                placeholder = keyPlaceholder,
-                singleLine = true,
-                fieldModifier = Modifier.focusRequester(keyFocusRequester),  // [T-android-vendor-presets] vendor-chip focus target
-                visualTransformation = if (showApiKeyPlaintext) VisualTransformation.None else PasswordVisualTransformation(),
-                trailingIcon = {
-                    IconButton(onClick = { showApiKeyPlaintext = !showApiKeyPlaintext }) {
-                        Icon(
-                            if (showApiKeyPlaintext) m3Icon(Icons.Default.VisibilityOff) else m3Icon(Icons.Default.Visibility),
-                            contentDescription = if (showApiKeyPlaintext) stringResource(R.string.a11y_hide) else stringResource(R.string.a11y_show),
-                        )
-                    }
-                },
-            )
-        }
-    }
-
-    // ── Endpoint (skip for OpenRouter — fixed base URL) ─────────────────
-    if (providerType != ProviderType.openRouter) {
-        val defaultUrl = when (providerType) {
-            ProviderType.gemini -> "https://generativelanguage.googleapis.com/v1beta"
-            ProviderType.anthropic -> "https://api.anthropic.com"
-            ProviderType.openAI -> "https://api.openai.com"
-            else -> "https://api.example.com"
-        }
-        // T-mimo-anthropic-endpoint-android: Anthropic third-party
-        // compatible services (e.g. Mimo) frequently host the Anthropic
-        // surface under a path suffix like "/anthropic" rather than at
-        // the host root. Users routinely paste just the host
-        // (https://token-plan-cn.xiaomimimo.com) and hit 404 because
-        // /v1/messages then resolves to the wrong route. Surface a hint
-        // on the Anthropic endpoint footer so this can be discovered
-        // without scraping issue threads. Default Anthropic + other
-        // provider types keep their original footer copy.
-        val baseUrlFooter = if (providerType == ProviderType.gemini) {
-            stringResource(R.string.add_provider_endpoint_gemini_hint)
-        } else if (providerType == ProviderType.anthropic) {
-            stringResource(R.string.add_provider_endpoint_anthropic_hint)
-        } else if (appendV1Suffix) {
-            stringResource(R.string.add_provider_endpoint_default_v1_hint)
-        } else {
-            stringResource(R.string.add_provider_endpoint_verbatim_hint)
-        }
-        SettingsSection(
-            header = stringResource(R.string.add_provider_endpoint),
-            footer = baseUrlFooter,
-        ) {
-            SettingsCardBlock {
-                // [T-android-vendor-presets] Vendor chips: pick one to prefill endpoint + /v1 policy + name, then focus the key.
-                VendorPresetChipSection(
-                    providerType = providerType,
-                    currentBaseUrl = customBaseURL,
-                    onPick = { preset, presetLabel ->
-                        onCustomBaseURLChange(preset.baseUrl ?: "")
-                        appendV1Suffix = preset.appendV1
-                        onVendorLabelPicked(presetLabel)
-                        keyFocusRequester.requestFocus()
-                    },
-                )
-                RowLabel(text = stringResource(R.string.add_provider_custom_api_base_optional))
-                SectionTextField(
-                    value = customBaseURL,
-                    onValueChange = onCustomBaseURLChange,
-                    placeholder = defaultUrl,
-                    singleLine = true,
-                )
-            }
-            // Auto Append "/v1" toggle (not for Gemini — Gemini uses full path)
-            if (providerType != ProviderType.gemini) {
-                SettingsSwitchRow(
-                    title = stringResource(R.string.add_provider_auto_append_v1_quoted),
-                    checked = appendV1Suffix,
-                    onCheckedChange = { appendV1Suffix = it },
-                    showDivider = false,
-                )
-            }
-        }
-    }
-
-    // ── API Format (OpenAI only) ────────────────────────────────────────
-    if (providerType == ProviderType.openAI) {
-        SettingsSection(
-            header = stringResource(R.string.provider_detail_api_format),
-            footer = if (useResponsesAPI) {
-                stringResource(R.string.provider_detail_api_format_footer_responses)
-            } else {
-                stringResource(R.string.provider_detail_api_format_footer_chat)
-            },
-        ) {
-            SettingsCardBlock {
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !useResponsesAPI,
-                        onClick = { useResponsesAPI = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) { Text(stringResource(R.string.provider_detail_chat_completions)) }
-                    SegmentedButton(
-                        selected = useResponsesAPI,
-                        onClick = { useResponsesAPI = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) { Text(stringResource(R.string.provider_detail_responses_api)) }
-                }
-            }
-        }
-    }
-
-    // ── Save button (outside any section — terminal action) ────────────
-    Spacer(Modifier.height(20.dp))
-    MinisButton(
-        onClick = {
-            val trimmedBase = customBaseURL.trim()
-            val instance = ProviderInstance(
-                id = UUID.randomUUID().toString(),
-                label = label.ifBlank { providerType.displayName },
-                providerType = providerType,
-                credentialType = ProviderCredential.apiKey,
-                customBaseURL = trimmedBase.ifEmpty { null },
-                appendV1Suffix = appendV1Suffix,
-                // Only OpenAI-family providers expose the Responses API toggle.
-                useResponsesAPI = providerType == ProviderType.openAI && useResponsesAPI,
-            )
-            // [OpenMinis#306] False = cold-start placeholder; key/refresh/nav must not run.
-            // The helper saves the key only on success and refreshes on IO.
-            saveError = providerRepository.addInstanceFromUi(
-                instance, { if (apiKey.isNotBlank()) providerRepository.saveApiKey(instance.id, apiKey.trim()) }, scope, onSaved,
-            )
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        // [T-empty-key-compat-endpoints] An empty key is a valid input when
-        // targeting a third-party OpenAI/Anthropic-compatible endpoint
-        // (custom base URL filled in) — ollama / LM Studio / LiteLLM /
-        // private relays need no key. Official endpoints and OAuth flows
-        // keep requiring a credential. Mirrors iOS AddProviderView.
-        enabled = apiKey.isNotBlank() || (
-            customBaseURL.isNotBlank() &&
-                (providerType == ProviderType.openAI || providerType == ProviderType.anthropic)
-        ),
-    ) {
-        Text(stringResource(R.string.provider_list_add_provider))
-    }
-    SaveFailureMessage(saveError)
-}
-
-@Composable
-private fun ColumnScope.OAuthConfigSection(
-    providerType: ProviderType,
-    label: String,
-    providerRepository: ProviderRepository,
-    onSaved: () -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val pendingInstanceId = remember { UUID.randomUUID().toString() }
-    var isAuthenticating by remember { mutableStateOf(false) }
-    var isAuthenticated by remember { mutableStateOf(false) }
-    // [OpenMinis#306] addInstance refusal surface for both save buttons here.
-    var saveError by remember { mutableStateOf<String?>(null) }
-    var maskedToken by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    // Manual OAuth token entry state
-    var manualToken by remember { mutableStateOf("") }
-    var customBaseURL by remember { mutableStateOf("") }
-    var appendV1Suffix by remember { mutableStateOf(providerType != ProviderType.gemini) }
-
-    val signInLabel = when (providerType) {
-        ProviderType.anthropic -> "Sign in with Claude"
-        ProviderType.gemini -> "Sign in with Google"
-        ProviderType.openAI -> "Sign in with OpenAI"
-        ProviderType.openRouter -> "Sign in with OpenRouter"
-        ProviderType.xAI -> "Sign in with xAI"
-        ProviderType.kimiCode -> "Sign in with Kimi Code"
-        ProviderType.openAIResponses -> "Sign in with OpenAI"
-        ProviderType.gateway -> "Sign in"
-        ProviderType.antigravity,
-        ProviderType.unsupported -> "Sign in"
-    }
-
-    // [T-kimi-oauth] Device-code dialog state: non-null while a Kimi login is
-    // waiting for the user to authorize on auth.kimi.com. Set by the login
-    // coroutine's onDeviceCode callback and RENDERED below — the iOS lesson
-    // was a write-only state nobody displayed ("button does nothing").
-    var kimiDeviceAuth by remember {
-        mutableStateOf<com.openminis.app.auth.KimiDeviceFlow.DeviceAuthorization?>(null)
-    }
-    var kimiLoginJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    kimiDeviceAuth?.let { auth ->
-        KimiDeviceLoginDialog(
-            userCode = auth.userCode,
-            verificationUrl = auth.openUrl,
-            onCancel = {
-                kimiLoginJob?.cancel()
-                kimiDeviceAuth = null
-            },
-        )
-    }
-
-    if (isAuthenticated) {
-        // ── Authenticated state — Token + Save ─────────────────────────
-        SettingsSection(
-            header = stringResource(R.string.add_provider_authentication),
-            footer = stringResource(R.string.add_provider_sign_in_succeeded_the_token_is_stored_in),
-        ) {
-            SettingsCardBlock {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        m3Icon(Icons.Default.CheckCircle),
-                        contentDescription = null,
-                        tint = IosGreen,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.add_provider_authenticated), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                }
-                if (maskedToken != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.add_provider_token), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(
-                        maskedToken!!,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        MinisButton(
-            onClick = {
-                val instance = ProviderInstance(
-                    id = pendingInstanceId,
-                    label = label.ifBlank { providerType.displayName },
-                    providerType = providerType,
-                    credentialType = ProviderCredential.oauth,
-                )
-                // [OpenMinis#306] Token already stored; only add/refresh when loaded.
-                // A refusal renders below the button instead of navigating away.
-                saveError = providerRepository.addInstanceFromUi(instance, {}, scope, onSaved)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-        ) {
-            Text(stringResource(R.string.add_provider_save_provider))
-        }
-        SaveFailureMessage(saveError)
-    } else {
-        // ── Sign In ────────────────────────────────────────────────────
-        SettingsSection(
-            header = stringResource(R.string.provider_detail_sign_in),
-            footer = stringResource(R.string.add_provider_opens_the_provider_s_web_sign_in_flow_af),
-        ) {
-            SettingsCardBlock {
-                MinisButton(
-                    onClick = {
-                        isAuthenticating = true
-                        errorMessage = null
-                        kimiLoginJob = scope.launch {
-                            try {
-                                when (providerType) {
-                                    ProviderType.kimiCode -> {
-                                        // [T-kimi-oauth] Device-code flow: the
-                                        // onDeviceCode callback flips the dialog
-                                        // state as soon as the code is issued;
-                                        // login() keeps polling underneath and
-                                        // returns once the user authorizes.
-                                        val key = com.openminis.app.auth.KimiOAuthManager.login(
-                                            context, pendingInstanceId, providerRepository,
-                                            onDeviceCode = { auth -> kimiDeviceAuth = auth },
-                                        )
-                                        kimiDeviceAuth = null
-                                        maskedToken = maskOAuthToken(key)
-                                    }
-                                    ProviderType.openRouter -> {
-                                        val key = OpenRouterOAuthManager.login(context, pendingInstanceId, providerRepository)
-                                        maskedToken = maskOAuthToken(key)
-                                    }
-                                    ProviderType.anthropic -> {
-                                        val key = com.openminis.app.auth.ClaudeOAuthManager.login(context, pendingInstanceId, providerRepository)
-                                        maskedToken = maskOAuthToken(key)
-                                    }
-                                    ProviderType.openAI -> {
-                                        val key = OpenAIOAuthManager.login(context, pendingInstanceId, providerRepository)
-                                        maskedToken = maskOAuthToken(key)
-                                    }
-                                    ProviderType.xAI -> {
-                                        val key = com.openminis.app.auth.XAIOAuthManager.login(context, pendingInstanceId, providerRepository)
-                                        maskedToken = maskOAuthToken(key)
-                                    }
-                                    else -> {
-                                        throw Exception("OAuth not yet implemented for ${providerType.displayName}")
-                                    }
-                                }
-                                isAuthenticated = true
-                            } catch (e: kotlinx.coroutines.CancellationException) {
-                                // [T-kimi-oauth] User dismissed the device-code
-                                // dialog — not an error; just reset the button.
-                                kimiDeviceAuth = null
-                                throw e
-                            } catch (e: Exception) {
-                                kimiDeviceAuth = null
-                                // T-android-codex-oauth-dns: surface a
-                                // localized "check network / proxy" hint
-                                // when the OAuth manager flags a DNS /
-                                // socket-timeout failure. Other failures
-                                // (4xx, token format) keep their raw
-                                // message so we don't lose diagnostic
-                                // signal.
-                                errorMessage = if (e is com.openminis.app.auth.OAuthNetworkUnreachableException) {
-                                    context.getString(R.string.add_provider_oauth_network_unreachable)
-                                } else {
-                                    e.message ?: "Authentication failed"
-                                }
-                            } finally {
-                                isAuthenticating = false
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = !isAuthenticating,
-                ) {
-                    if (isAuthenticating) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.add_provider_signing_in))
-                    } else {
-                        Text(signInLabel)
-                    }
-                }
-                if (errorMessage != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        errorMessage!!,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        }
-
-        // ── Or Configure Manually ──────────────────────────────────────
-        val defaultUrl = when (providerType) {
-            ProviderType.gemini -> "https://generativelanguage.googleapis.com/v1beta"
-            ProviderType.anthropic -> "https://api.anthropic.com"
-            ProviderType.openAI -> "https://api.openai.com"
-            ProviderType.openRouter -> "https://openrouter.ai/api/v1"
-            ProviderType.xAI -> "https://api.x.ai/v1"
-            // [T-kimi-oauth] /v1 is load-bearing (…/coding/… 404s without it).
-            ProviderType.kimiCode -> "https://api.kimi.com/coding/v1"
-            ProviderType.openAIResponses -> "https://api.openai.com"
-            // [G-P3] No endpoint on the instance — channels carry their own.
-            ProviderType.gateway -> ""
-            ProviderType.antigravity,
-            ProviderType.unsupported -> ""
-        }
-        SettingsSection(
-            header = stringResource(R.string.add_provider_or_configure_manually),
-            footer = stringResource(R.string.add_provider_for_third_party_coding_plans_e_g_minimax),
-        ) {
-            SettingsCardBlock {
-                RowLabel(text = stringResource(R.string.add_provider_custom_api_base_optional))
-                SectionTextField(
-                    value = customBaseURL,
-                    onValueChange = { customBaseURL = it },
-                    placeholder = defaultUrl,
-                    singleLine = true,
-                )
-                Spacer(Modifier.height(12.dp))
-                RowLabel(text = stringResource(R.string.add_provider_bearer_token))
-                SectionTextField(
-                    value = manualToken,
-                    onValueChange = { manualToken = it },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                )
-            }
-            if (providerType != ProviderType.gemini) {
-                SettingsSwitchRow(
-                    title = stringResource(R.string.add_provider_auto_append_v1_quoted),
-                    checked = appendV1Suffix,
-                    onCheckedChange = { appendV1Suffix = it },
-                    showDivider = false,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(20.dp))
-        MinisButton(
-            onClick = {
-                val trimmedBase = customBaseURL.trim()
-                val instance = ProviderInstance(
-                    id = UUID.randomUUID().toString(),
-                    label = label.ifBlank { providerType.displayName },
-                    providerType = providerType,
-                    credentialType = ProviderCredential.oauth,
-                    customBaseURL = trimmedBase.ifEmpty { null },
-                    appendV1Suffix = appendV1Suffix,
-                )
-                // [OpenMinis#306] Never write bearer/refresh on a refused add.
-                saveError = providerRepository.addInstanceFromUi(
-                    instance = instance,
-                    credential = { providerRepository.saveApiKey(instance.id, manualToken.trim()) },
-                    scope = scope,
-                    onAdded = onSaved,
-                )
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            enabled = manualToken.isNotBlank(),
-        ) {
-            Text(stringResource(R.string.provider_list_add_provider))
-        }
-        SaveFailureMessage(saveError)
-    }
-}

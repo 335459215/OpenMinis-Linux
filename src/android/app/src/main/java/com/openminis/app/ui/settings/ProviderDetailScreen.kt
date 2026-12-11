@@ -31,7 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.DropdownMenu
+import com.openminis.app.ui.components.MinisMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -59,8 +59,6 @@ import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.repository.ModelRefreshResult
 import com.openminis.app.data.repository.ProviderRefreshMarks
 import com.openminis.app.data.repository.ProviderRepository
-import com.openminis.app.provider.BuiltinFreeLanes
-import com.openminis.app.data.repository.restoreBuiltInFreeLaneAndRefresh
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.ui.components.MinisAlertDialog
 import com.openminis.app.ui.util.bringIntoViewOnFocus
@@ -104,7 +102,7 @@ fun ProviderDetailScreen(
     }
     if (instance == null) return
     if (instance.providerType == ProviderType.gateway) {
-        GatewaySettingsScreen(onBack = onBack)
+        GatewaySettingsScreen(onBack = onBack, providerRepository = providerRepository)
         return
     }
     var label by remember { mutableStateOf(instance.label) }
@@ -164,20 +162,31 @@ fun ProviderDetailScreen(
             }
         }
 
-        // ─── Credential / API Key ───────────────────────────────────
+        // ─── Credential: API key pool, or the OAuth token ───────────
+        // [T-credential-pool-one-section] One section for API providers: slot 0
+        // of the pool IS the key field (saveApiKey syncs it), so a separate
+        // "API Key" section showed the same secret twice.
         val isOAuthProvider = instance.credentialType == com.openminis.app.data.model.ProviderCredential.oauth
-        SettingsSection(
-            header = if (isOAuthProvider) stringResource(R.string.add_provider_credential) else stringResource(R.string.provider_list_api_key),
-            footer = if (isOAuthProvider) stringResource(R.string.provider_detail_oauth_footer) else null,
-        ) {
-            SettingsCardBlock {
-                if (isOAuthProvider) {
+        if (isOAuthProvider) {
+            SettingsSection(
+                header = stringResource(R.string.add_provider_credential),
+                footer = stringResource(R.string.provider_detail_oauth_footer),
+            ) {
+                SettingsCardBlock {
                     OAuthCredentialBlock(
                         instance = instance,
                         storedKey = storedKey,
                         providerRepository = providerRepository,
                     )
-                } else {
+                }
+            }
+        } else {
+            AccountPoolSection(
+                instance = instance,
+                storedKey = storedKey,
+                providerRepository = providerRepository,
+                onStoredKeyChanged = { storedKey = it },
+                primarySlot = {
                     ApiKeyCredentialBlock(
                         storedKey = storedKey,
                         keyVisible = keyVisible,
@@ -198,8 +207,7 @@ fun ProviderDetailScreen(
                             // [T-key-clear-entry] Blank save DELETES the key
                             // (enabled whenever a stored key exists) — the
                             // dead-end aaafd51 fixed for key pools.
-                            if (editKeyValue.isBlank()) {
-                                providerRepository.deleteApiKey(instanceId)
+                            if (editKeyValue.isBlank()) {                                providerRepository.deleteApiKey(instanceId)
                                 storedKey = ""
                                 AppLogger.info(TAG, "Cleared API key for ${instance.id}")
                             } else {
@@ -223,18 +231,7 @@ fun ProviderDetailScreen(
                             keyVisible = false
                         },
                     )
-                }
-            }
-        }
-
-        // ─── Account Pool [T-credential-pool-x] ─────────────────────
-        // Multi-key rotation; OAuth rotates a single token instead.
-        if (instance.credentialType != com.openminis.app.data.model.ProviderCredential.oauth) {
-            AccountPoolSection(
-                instance = instance,
-                storedKey = storedKey,
-                providerRepository = providerRepository,
-                onStoredKeyChanged = { storedKey = it },
+                },
             )
         }
 
@@ -404,13 +401,13 @@ fun ProviderDetailScreen(
         // Azure changes only the auth header (api-key:) and URL style (the user
         // pastes the full Azure endpoint, incl. ?api-version, into Custom API
         // Base). OpenAI API-key instances only. Ports iOS azureModeSection.
+        // [T-no-echo-header] One switch whose header repeated its title; the
+        // footer moves onto the switch. The section keeps no header.
         if (instance.supportsAzureMode) {
-            SettingsSection(
-                header = stringResource(R.string.provider_detail_azure_openai),
-                footer = stringResource(R.string.provider_detail_azure_openai_footer),
-            ) {
+            SettingsSection {
                 SettingsSwitchRow(
                     title = stringResource(R.string.provider_detail_azure_openai),
+                    helpText = stringResource(R.string.provider_detail_azure_openai_footer),
                     checked = instance.azureMode,
                     onCheckedChange = { on ->
                         providerRepository.updateInstance(instance.copy(azureMode = on))
@@ -426,17 +423,17 @@ fun ProviderDetailScreen(
         // ─── Codex Client Fingerprint ───────────────────────────────
         // [T-codex-client-fingerprint] Third-party OpenAI-compatible relays
         // (sub2api codex_cli_only / codex2api / new-api / one-api) gate on the
-        // official Codex client identity. Turning this on makes every outbound
-        // request from this instance carry originator / User-Agent /
-        // session-id / x-codex-app-version / x-codex-turn-metadata. Hidden for
-        // the official endpoint and for OAuth instances, which need no disguise.
+        // official Codex client identity. On: every outbound request from this
+        // instance carries originator / User-Agent / session-id /
+        // x-codex-app-version / x-codex-turn-metadata. Hidden for the official
+        // endpoint and for OAuth instances, which need no disguise.
+        // [T-no-echo-header] Same shape as the Azure switch above: one row, so
+        // the header was a second copy of the row title. Footer rides on the row.
         if (instance.supportsCodexClientFingerprint) {
-            SettingsSection(
-                header = stringResource(R.string.provider_detail_codex_fingerprint),
-                footer = stringResource(R.string.provider_detail_codex_fingerprint_footer),
-            ) {
+            SettingsSection {
                 SettingsSwitchRow(
                     title = stringResource(R.string.provider_detail_codex_fingerprint),
+                    helpText = stringResource(R.string.provider_detail_codex_fingerprint_footer),
                     checked = instance.codexClientFingerprint,
                     onCheckedChange = { on ->
                         providerRepository.updateInstance(instance.copy(codexClientFingerprint = on))
@@ -447,11 +444,13 @@ fun ProviderDetailScreen(
             }
         }
 
+        if (instance.supportsResponseIdleTimeout) ResponseIdleTimeoutSection(instance.id) // [T-sse-idle-timeout]
+
         // ─── Image Generation Endpoint ──────────────────────────────
-        // [T-android-image-endpoint-mode] OpenAI-compatible providers only.
-        // Picks how minis-model-use routes image-output models:
-        // auto-probe / forced Images API / forced Chat Completions. Mirrors
-        // iOS ProviderInstanceDetailView.imageEndpointSection.
+        // [T-android-image-endpoint-mode] OpenAI-compatible providers only: how
+        // minis-model-use routes image-output models (auto-probe / forced Images
+        // API / forced Chat Completions). Mirrors iOS
+        // ProviderInstanceDetailView.imageEndpointSection.
         if (instance.supportsImageEndpointSetting) {
             val mode = instance.imageEndpointMode
             SettingsSection(
@@ -648,13 +647,12 @@ fun ProviderDetailScreen(
                             onLongClick = { menuEntryId = entry.id },
                         ),
                 ) {
-                    // [T-android-model-capability-output-tags] (XIN msg 38847)
-                    // The list previously read INPUT modalities only, so a
-                    // generator like gpt-image-2 (image_output) or an
-                    // audio_output model showed no capability badge at all.
-                    // Surface both directions — input badges are muted, output
-                    // badges use a tinted "generate"-style glyph so they read
-                    // distinctly. Mirrors iOS #669.
+                    // [T-android-model-capability-output-tags] (XIN msg 38847) The
+                    // list previously read INPUT modalities only, so a generator
+                    // like gpt-image-2 (image_output) or an audio_output model
+                    // showed no capability badge at all. Surface both directions —
+                    // input badges muted, output badges tinted with a
+                    // "generate"-style glyph so they read distinctly. Mirrors iOS #669.
                     val inputModalities = entry.model.inputModalities.orEmpty()
                     val outputModalities = entry.model.outputModalities.orEmpty()
                     val hasBadge = inputModalities.any { it in modalityIconKeys } ||
@@ -765,18 +763,6 @@ fun ProviderDetailScreen(
                     }
                 }
             }
-            // Free lane: put back the model rows deleted on THIS instance.
-            // The count is read from the same tombstone the restore clears, so
-            // the row states exactly what it will do and disappears once there
-            // is nothing left to undo. Scoped to the built-in free instance on
-            // purpose — a global "restore every deleted model" would undo
-            // deliberate deletions on other providers.
-            BuiltinFreeLanes.byInstanceId(instance.id)?.let { lane ->
-                FreeLaneDeletedModelsRestoreRow(
-                    count = config.deletedModelIds[instance.id]?.size ?: 0,
-                    onRestore = { providerRepository.restoreBuiltInFreeLaneAndRefresh(lane) },
-                )
-            }
         }
 
         // Pure-action rows render as standalone buttons — no Section/Card wrap.
@@ -811,7 +797,6 @@ fun ProviderDetailScreen(
             Text(stringResource(R.string.provider_detail_delete_provider))
         }
 
-        Spacer(modifier = Modifier.height(32.dp))
     }
 
     if (showDeleteDialog) {

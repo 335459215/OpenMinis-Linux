@@ -64,6 +64,25 @@ data class ThinkingResolveContext(
      * Already an ALLOWLIST decision made by the caller (iOS ff60c818).
      */
     val offEffort: String?,
+    /**
+     * [T-thinking-one-contract] Base URL of the endpoint serving this request.
+     *
+     * The vendor-shaped rules match on MODEL ID, which cannot tell the vendor's own
+     * host from a third-party relay carrying the same ids. Null keeps the previous
+     * behaviour for call sites that do not know their host.
+     */
+    val endpointHost: String? = null,
+    /**
+     * [T-thinking-vendor-shape-scope] TRUE when the endpoint is provably NOT the
+     * vendor's own host, i.e. a vendor-private shape cannot apply here.
+     *
+     * Set by the resolver itself when it falls back to the portable contract, so
+     * the emitters do not have to repeat the host reasoning. The domain-family
+     * skip (`isSelfReasoningFamily`) exists to let the VENDOR handle reasoning on
+     * ITS OWN host; on a relay that premise is void, and keeping the skip would
+     * emit NOTHING — strictly worse than emitting the wrong field.
+     */
+    val vendorShapeRuledOut: Boolean = false,
 )
 
 /**
@@ -281,12 +300,45 @@ object ThinkingRuleResolver {
 
         // ---- Stage B: fill in what the rule left unspecified ----
         var formatSource = "rule"
-        val format = winner.wireFormat ?: run {
+        val declaredFormat = winner.wireFormat ?: run {
             formatSource = "providerTypeDefault"
             ThinkingWireFormat.ReasoningEffort(ctx.offEffort)
         }
 
-        val clamp = emit(format, ctx, body)
+        // [T-thinking-vendor-shape-scope] A model-id rule describes how the VENDOR
+        // spells "reasoning on"; it says nothing about the endpoint serving the
+        // request. A vendor-PRIVATE shape is only correct on the vendor's own host:
+        // a third-party relay is OpenAI-compatible and silently ignores fields it
+        // does not know, so the body carries a contract the endpoint cannot read.
+        //
+        // Field evidence (relay susu.wiki, deepseek-v4.1-flash, HIGH): the request
+        // carried BOTH `thinking:{type:enabled}` and `reasoning_effort:"high"`, and
+        // the stream returned ~180 text chunks and ZERO reasoning chunks — the
+        // private object simply was not understood.
+        //
+        // Stated once, for EVERY vendor: private shape => only its owner host may
+        // receive it, otherwise the PORTABLE shape (plain OpenAI `reasoning_effort`)
+        // is used instead. Adding a vendor is data in [owningHostOf], never a new
+        // branch here.
+        //
+        // An UNKNOWN host keeps the declared shape — guessing is what produced the
+        // bug. This deliberately does NOT require the endpoint to declare effort
+        // tiers: a manually configured relay never does, and gating on that
+        // declaration is exactly why the previous attempt fixed nothing in the field.
+        val requestHost = hostOf(ctx.endpointHost)
+        val owner = owningHostOf(declaredFormat, ctx.endpointHost)
+        val fellBack = requestHost != null && owner != null && !owner(requestHost)
+        val format = if (fellBack) {
+            formatSource = "relayPortableFallback"
+            ThinkingWireFormat.ReasoningEffort(ctx.offEffort)
+        } else {
+            declaredFormat
+        }
+
+        // The emitters must know WHY this shape was chosen: the domain-family skip
+        // only makes sense on the vendor's own host.
+        val emitCtx = if (fellBack) ctx.copy(vendorShapeRuledOut = true) else ctx
+        val clamp = emit(format, emitCtx, body)
 
         val emitted = body.keys().asSequence().toSet() - before
         return ThinkingResolveTrace(
@@ -347,6 +399,12 @@ object ThinkingRuleResolver {
                     // `offEffort` is already snapped by clampOffEffort (null when
                     // no legal off tier) and NOT re-clamped — clampEffort walks
                     // UP, which would invert an OFF intent.
+                    // [T-thinking-vendor-shape-scope] A null offEffort IS the safe
+                    // default: with no legal "off" tier there is no value to send,
+                    // relay or not. (No relay exemption here: a relay never
+                    // documents an off tier, so the value is already null before
+                    // the host could matter — a `vendorShapeRuledOut` branch would
+                    // be unreachable dead code.)
                     if (offEffort == null) return null to null
                     when {
                         isOpenAINative -> {
@@ -385,8 +443,12 @@ object ThinkingRuleResolver {
                 // id-substring skip-list after GLM behind a relay silently received no
                 // thinking field at all.
                 val declaresEffort = !ctx.declaredEffortValues.isNullOrEmpty()
+                // [T-thinking-vendor-shape-scope] `vendorShapeRuledOut` exempts the skip
+                // on a relay: the skip means "the vendor's own endpoint handles
+                // reasoning", and a relay has no such handler. Skipping there would
+                // send NOTHING — strictly worse than a portable field it may ignore.
                 if (!ctx.usesUnifiedReasoningEffort && !declaresEffort &&
-                    isSelfReasoningFamily(lid)
+                    isSelfReasoningFamily(lid) && !ctx.vendorShapeRuledOut
                 ) {
                     return null to null
                 }

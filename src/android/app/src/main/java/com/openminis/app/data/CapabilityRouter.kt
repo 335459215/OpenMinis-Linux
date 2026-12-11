@@ -9,8 +9,7 @@ import com.openminis.app.data.model.hasImageInput
 /**
  * When a bound model group is asked to handle a turn that needs a modality
  * the currently selected member lacks, prefer a credentialed member that
- * actually supports it. Falls back to the original pool when nobody in the
- * group has the capability (Vision Group / other fallbacks still apply).
+ * actually supports it. Hard input requirements never fall back to an unsupported pool.
  */
 enum class ModelCapability {
     IMAGE_INPUT,
@@ -36,14 +35,10 @@ object CapabilityRouter {
     fun neededForImages(hasImage: Boolean): Set<ModelCapability> =
         if (hasImage) setOf(ModelCapability.IMAGE_INPUT) else emptySet()
 
-    fun neededForTask(userText: String?, hasImage: Boolean): Set<ModelCapability> {
-        val out = mutableSetOf<ModelCapability>()
-        if (hasImage) out += ModelCapability.IMAGE_INPUT
-        val t = userText.orEmpty()
-        if (looksLikeImageAsk(t)) out += ModelCapability.IMAGE_INPUT
-        if (looksLikeAudioAsk(t)) out += ModelCapability.AUDIO_INPUT
-        return out
-    }
+    @Suppress("UNUSED_PARAMETER")
+    fun neededForTask(userText: String?, hasImage: Boolean): Set<ModelCapability> =
+        // Text is an optional hint, not proof that a binary input exists.
+        neededForImages(hasImage)
 
     fun decide(
         available: List<ModelEntry>,
@@ -55,7 +50,7 @@ object CapabilityRouter {
         val reason = when {
             needed.isEmpty() -> null
             capable.isEmpty() ->
-                "no group member has ${needed.joinToString()} — keeping current pool"
+                "no group member supports required ${needed.joinToString()}"
             selectedId != null && members.none { it.id == selectedId } &&
                 available.any { it.id == selectedId } ->
                 "routed away from $selectedId: need ${needed.joinToString()}"
@@ -73,19 +68,7 @@ object CapabilityRouter {
         val hit = available.filter { entry ->
             needed.all { it.isSupportedBy(entry.model) }
         }
-        return hit.ifEmpty { available }
+        return hit
     }
 
-    private fun looksLikeImageAsk(t: String): Boolean {
-        val s = t.lowercase()
-        return listOf(
-            "看图", "识图", "这张图", "截图", "screenshot", "this image",
-            "look at this pic", "ocr this",
-        ).any { it in s }
-    }
-
-    private fun looksLikeAudioAsk(t: String): Boolean {
-        val s = t.lowercase()
-        return listOf("听这段", "语音转写", "transcribe this audio", "this recording").any { it in s }
-    }
 }

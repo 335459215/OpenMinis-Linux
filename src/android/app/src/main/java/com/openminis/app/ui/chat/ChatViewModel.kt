@@ -188,7 +188,7 @@ class ChatViewModel(
 
     companion object {
         internal const val TAG = "ChatViewModel"
-        internal val HTTP_5XX_STATUS_RE = Regex("""\[5\d{2}\]""")
+        // [T-relay-5xx-root-cause] 5xx detection lives on LLMError (httpStatus / isCapacityRejection); a second regex here could disagree with the fallback ladder.
         // [T-android-compact-policy] Budget arithmetic lives in CompactPolicy.kt.
         internal val MAX_COMPACT_LLM_CALLS = CompactPolicy.MAX_COMPACT_LLM_CALLS
         internal val MAX_COMPACT_LLM_CALLS_CEILING = CompactPolicy.MAX_COMPACT_LLM_CALLS_CEILING
@@ -3040,10 +3040,6 @@ class ChatViewModel(
     @Volatile
     internal var compactLeafAttempt: CompactAttempt? = null
 
-    /** Two-shot compact: one leaf call per stage, no in-stage split fan-out. */
-    @Volatile
-    internal var compactAllowSplit = false
-
     /**
      * Should a failed summary attempt be retried by splitting the input in half?
      *
@@ -3504,8 +3500,8 @@ class ChatViewModel(
         return resolved
     }
 
-    /** Restore provider state from a JSON binding string. Returns true if successfully resolved. */
     internal fun restoreFromBinding(bindingJson: String?): Boolean {
+        if (restorePublicModelBinding(bindingJson)) return true
         bindingJson ?: return false
         return try {
             val obj = org.json.JSONObject(bindingJson)

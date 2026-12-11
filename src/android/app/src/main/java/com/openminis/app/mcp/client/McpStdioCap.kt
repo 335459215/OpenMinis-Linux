@@ -23,6 +23,26 @@ internal object McpStdioCap {
 
     /** Upstream-parity cap on simultaneously live STDIO server processes. */
     const val DEFAULT_MAX_LIVE = 8
+    private val permits = java.util.concurrent.Semaphore(DEFAULT_MAX_LIVE)
+    private val reaper = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "mcp-process-reaper").apply { isDaemon = true }
+    }
+
+    /** Called immediately before process spawn, including uncached first use. */
+    fun acquire(): () -> Unit {
+        if (!permits.tryAcquire()) throw McpJsonRpc.McpError(
+            "TOO_MANY_STDIO_SERVERS", "Live STDIO process limit reached; retry after a server becomes idle",
+        )
+        val released = java.util.concurrent.atomic.AtomicBoolean(false)
+        return { if (released.compareAndSet(false, true)) permits.release() }
+    }
+
+    /** SIGKILL is asynchronous; a permit represents a live process until exit is observed. */
+    fun releaseWhenExited(target: StdioProcessTarget, release: () -> Unit) {
+        if (!target.isAlive()) release() else reaper.schedule(
+            { releaseWhenExited(target, release) }, 50, java.util.concurrent.TimeUnit.MILLISECONDS,
+        )
+    }
 
     /** One live STDIO server as seen by the cache. */
     data class Entry(

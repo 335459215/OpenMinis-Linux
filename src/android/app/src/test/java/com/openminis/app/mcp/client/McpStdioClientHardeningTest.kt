@@ -9,6 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.junit.After
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -26,6 +27,11 @@ import kotlin.concurrent.thread
  * injected windows, the deadline machinery uses an injected clock+scheduler.
  */
 class McpStdioClientHardeningTest {
+    private val opened = mutableListOf<McpStdioClient>()
+
+    @After fun closeClients() {
+        opened.forEach { it.close() }
+    }
 
     /**
      * Fake [StdioProcessTarget]: stdin is captured verbatim (the wire the
@@ -89,10 +95,13 @@ class McpStdioClientHardeningTest {
 
         override fun sigkill() {
             events.add("sigkill")
+            exited = true
         }
 
         override fun onTerminated(graceful: Boolean) {
             lastTerminatedGraceful = graceful
+            runCatching { stdoutOut.close() }
+            runCatching { stderrOut.close() }
         }
     }
 
@@ -141,7 +150,7 @@ class McpStdioClientHardeningTest {
         maxMessageBytes = maxMessageBytes,
         schedule = schedule,
         nowMs = nowMs ?: { System.nanoTime() / 1_000_000L },
-    )
+    ).also { opened += it }
 
     private fun awaitStdin(target: FakeTarget, needle: String) {
         for (i in 0 until 500) {

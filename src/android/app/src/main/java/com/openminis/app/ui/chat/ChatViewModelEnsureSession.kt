@@ -72,7 +72,9 @@ internal suspend fun ChatViewModel.ensureSession(): String {
     // Persist the current model binding so it survives re-entry
     val groupId = _selectedGroupId.value
     val entryId = _activeEntryId.value
+    val publicBinding = publicModelBindingJson()
     val binding = when {
+        publicBinding != null -> publicBinding
         groupId != null && entryId != null -> """{"type":"group","groupId":"$groupId","lastEntryId":"$entryId"}"""
         groupId != null -> """{"type":"group","groupId":"$groupId"}"""
         entryId != null -> """{"type":"entry","entryId":"$entryId"}"""

@@ -12,8 +12,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
@@ -32,6 +37,8 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import com.openminis.app.ui.components.MinisCenterTopBar
 import androidx.compose.material3.rememberTimePickerState
@@ -48,16 +55,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openminis.app.R
 import com.openminis.app.ui.components.MinisButton
 import com.openminis.app.ui.components.MinisOutlinedButton
 import com.openminis.app.ui.components.MinisTextButton
+import com.openminis.app.ui.settings.SettingsSection
 import com.openminis.app.scheduled.ScheduledRepeatMode
 import com.openminis.app.scheduled.ScheduledRun
 import com.openminis.app.scheduled.ScheduledTargetMode
 import com.openminis.app.scheduled.ScheduledTask
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -238,6 +248,17 @@ fun ScheduledTaskEditScreen(
     val canSave = targetOk && (!needsPrompt || prompt.isNotBlank())
     val canRunNow = canSave && runNowState?.status != ScheduledTasksViewModel.RunStatus.RUNNING
 
+    // [T-save-problem-points-at-the-field] 保存曾经靠「按钮变灰」表达缺项，
+    // 用户看不出为什么按不动；中间版本弹过对话框、又改成一行 snackbar，两种
+    // 都是在旁边说话。现在不留任何文字：缺哪一项就把页面滚到那一项，让它
+    // 闪一下边框，1.4 秒后自己消失。
+    val formScroll = rememberScrollState()
+    val promptAnchor = remember { BringIntoViewRequester() }
+    var flashTarget by remember { mutableStateOf(false) }
+    var flashPrompt by remember { mutableStateOf(false) }
+    LaunchedEffect(flashTarget) { if (flashTarget) { delay(1400); flashTarget = false } }
+    LaunchedEffect(flashPrompt) { if (flashPrompt) { delay(1400); flashPrompt = false } }
+
     Scaffold(
         topBar = {
             MinisCenterTopBar(
@@ -258,6 +279,29 @@ fun ScheduledTaskEditScreen(
                         )
                     }
                 },
+                // [T-save-lives-in-the-top-bar] 保存原来在表单最底部，是一个满宽
+                // 按钮，用户要先滚过九个字段才按得到；而这是「改完就走」的动作，
+                // 顶栏右侧才是它该在的地方。
+                // [T-save-problem-points-at-the-field] 按钮不再变灰：按下后缺哪
+                // 一项就滚到哪一项并闪一下，不出现任何文字浮层。
+                actions = {
+                    TextButton(onClick = {
+                        if (!targetOk) {
+                            flashTarget = true
+                            scope.launch { formScroll.animateScrollTo(0) }
+                        } else if (needsPrompt && prompt.isBlank()) {
+                            flashPrompt = true
+                            scope.launch { promptAnchor.bringIntoView() }
+                        } else {
+                            scope.launch { vm.upsert(currentTask(), isNew = isNew); onBack() }
+                        }
+                    }) {
+                        Text(
+                            stringResource(R.string.scheduled_task_save),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                },
             )
         },
     ) { padding ->
@@ -267,8 +311,15 @@ fun ScheduledTaskEditScreen(
             }
             return@Scaffold
         }
-        EditFormBody(
+        // [T-scheduled-form-is-its-own-file] The form lives in
+        // ScheduledTaskEditForm.kt now; this file only owns the scaffold, the
+        // top-bar Save action and the dialogs that need the ViewModel.
+        ScheduledTaskEditForm(
             padding = padding,
+            promptAnchor = promptAnchor,
+            scrollState = formScroll,
+            highlightTarget = flashTarget,
+            highlightPrompt = flashPrompt,
             label = label, onLabelChange = { label = it },
             prompt = prompt, onPromptChange = { prompt = it },
             needsPrompt = needsPrompt,
@@ -303,9 +354,7 @@ fun ScheduledTaskEditScreen(
             canRunNow = canRunNow,
             canSave = canSave,
             onRunNow = { vm.runNow(currentTask()) },
-            onSave = {
-                scope.launch { vm.upsert(currentTask(), isNew = isNew); onBack() }
-            },
+            onSave = { scope.launch { vm.upsert(currentTask(), isNew = isNew); onBack() } },
             onDelete = {
                 if (taskId != null) scope.launch { vm.delete(taskId); onBack() }
             },
@@ -378,379 +427,3 @@ fun ScheduledTaskEditScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EditFormBody(
-    padding: PaddingValues,
-    label: String, onLabelChange: (String) -> Unit,
-    prompt: String, onPromptChange: (String) -> Unit,
-    needsPrompt: Boolean,
-    hour: Int, minute: Int, onTimeChange: (Int, Int) -> Unit,
-    repeatMode: ScheduledRepeatMode, onRepeatModeChange: (ScheduledRepeatMode) -> Unit,
-    customDays: Set<Int>, onCustomDaysChange: (Set<Int>) -> Unit,
-    targetKind: TargetKind, onTargetKindChange: (TargetKind) -> Unit,
-    targetSessionTitle: String?, onPickSession: (String, String) -> Unit,
-    targetMessagePreview: String?, onPickMessage: (String, String) -> Unit,
-    targetSessionId: String?,
-    modelBindingForPreselect: String?,
-    modelDisplay: String?, onPickModel: (binding: String?, display: String?) -> Unit,
-    startDateMs: Long?, onStartDateChange: (Long?) -> Unit,
-    endDateMs: Long?, onEndDateChange: (Long?) -> Unit,
-    newSessionPermYoyo: Boolean, onNewSessionPermChange: (Boolean) -> Unit,
-    newSessionFolderId: String?, newSessionFolderName: String?,
-    onPickFolder: (id: String?, name: String?) -> Unit,
-    vm: ScheduledTasksViewModel,
-    isNew: Boolean,
-    canRunNow: Boolean,
-    canSave: Boolean,
-    onRunNow: () -> Unit,
-    onSave: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    // [T-android-scheduled-tasks-full] Compact time entry (TimeInput keyboard,
-    // not the full clock dial — the user asked for the compact mode).
-    val timeState = rememberTimePickerState(initialHour = hour, initialMinute = minute, is24Hour = true)
-    LaunchedEffect(timeState.hour, timeState.minute) { onTimeChange(timeState.hour, timeState.minute) }
-
-    var showSessionPicker by remember { mutableStateOf(false) }
-    var showMessagePicker by remember { mutableStateOf(false) }
-    var showModelPicker by remember { mutableStateOf(false) }
-    var showFolderPicker by remember { mutableStateOf(false) }
-    var showStartPicker by remember { mutableStateOf(false) }
-    var showEndPicker by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(padding)
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
-    ) {
-        OutlinedTextField(
-            value = label,
-            onValueChange = onLabelChange,
-            label = { Text(stringResource(R.string.scheduled_task_field_label)) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        // ── Target mode ──
-        Column {
-            SectionLabel(stringResource(R.string.scheduled_task_field_target))
-            Spacer(Modifier.height(8.dp))
-            val targetOpts = listOf(
-                TargetKind.NEW to R.string.scheduled_task_target_new,
-                TargetKind.FOLLOW_UP to R.string.scheduled_task_target_followup,
-                TargetKind.RERUN to R.string.scheduled_task_target_rerun,
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                targetOpts.forEachIndexed { idx, (kind, resId) ->
-                    SegmentedButton(
-                        selected = targetKind == kind,
-                        onClick = { onTargetKindChange(kind) },
-                        shape = SegmentedButtonDefaults.itemShape(idx, targetOpts.size),
-                    ) { Text(stringResource(resId), fontSize = 13.sp) }
-                }
-            }
-            if (targetKind != TargetKind.NEW) {
-                Spacer(Modifier.height(8.dp))
-                PickerRow(
-                    title = stringResource(R.string.scheduled_task_field_session),
-                    value = targetSessionTitle ?: stringResource(R.string.scheduled_task_pick_session),
-                    onClick = { showSessionPicker = true },
-                )
-            }
-            if (targetKind == TargetKind.RERUN) {
-                Spacer(Modifier.height(8.dp))
-                PickerRow(
-                    title = stringResource(R.string.scheduled_task_field_message),
-                    value = targetMessagePreview
-                        ?: stringResource(R.string.scheduled_task_pick_message),
-                    enabled = targetSessionId != null,
-                    onClick = { if (targetSessionId != null) showMessagePicker = true },
-                )
-            }
-        }
-
-        // ── New-chat extras: tool gate + workspace ([T-scheduled-new-session-
-        //    permission] / [T-scheduled-new-session-folder]) ──
-        if (targetKind == TargetKind.NEW) {
-            Column {
-                SectionLabel(stringResource(R.string.scheduled_task_field_permission))
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = !newSessionPermYoyo,
-                        onClick = { onNewSessionPermChange(false) },
-                        label = {
-                            Text(
-                                stringResource(R.string.chat_menu_perm_ask),
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    FilterChip(
-                        selected = newSessionPermYoyo,
-                        onClick = { onNewSessionPermChange(true) },
-                        label = {
-                            Text(
-                                stringResource(R.string.chat_menu_perm_yoyo),
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                            )
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                PickerRow(
-                    title = stringResource(R.string.scheduled_task_field_workspace),
-                    value = newSessionFolderName ?: stringResource(R.string.group_none),
-                    onClick = { showFolderPicker = true },
-                )
-            }
-        }
-
-        // ── Time (compact) ──
-        Column {
-            SectionLabel(stringResource(R.string.scheduled_task_field_time))
-            Spacer(Modifier.height(8.dp))
-            TimeInput(state = timeState)
-        }
-
-        // ── Repeat ──
-        Column {
-            SectionLabel(stringResource(R.string.scheduled_task_field_repeat))
-            Spacer(Modifier.height(8.dp))
-            val options = listOf(
-                ScheduledRepeatMode.ONCE to R.string.scheduled_task_repeat_once,
-                ScheduledRepeatMode.DAILY to R.string.scheduled_task_repeat_daily,
-                ScheduledRepeatMode.WEEKDAYS to R.string.scheduled_task_repeat_weekdays,
-                ScheduledRepeatMode.CUSTOM to R.string.scheduled_task_repeat_custom,
-            )
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                options.forEachIndexed { idx, (mode, resId) ->
-                    SegmentedButton(
-                        selected = repeatMode == mode,
-                        onClick = { onRepeatModeChange(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(idx, options.size),
-                    ) { Text(stringResource(resId), fontSize = 13.sp) }
-                }
-            }
-            if (repeatMode == ScheduledRepeatMode.CUSTOM) {
-                Spacer(Modifier.height(12.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    val days = listOf(
-                        Calendar.MONDAY to "Mon", Calendar.TUESDAY to "Tue",
-                        Calendar.WEDNESDAY to "Wed", Calendar.THURSDAY to "Thu",
-                        Calendar.FRIDAY to "Fri", Calendar.SATURDAY to "Sat",
-                        Calendar.SUNDAY to "Sun",
-                    )
-                    days.forEach { (dow, name) ->
-                        FilterChip(
-                            selected = dow in customDays,
-                            onClick = {
-                                val next = customDays.toMutableSet().apply {
-                                    if (dow in this) remove(dow) else add(dow)
-                                }
-                                onCustomDaysChange(next)
-                            },
-                            label = { Text(name, fontSize = 12.sp) },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-        }
-
-        // ── Active window (start / end date) ──
-        Column {
-            SectionLabel(stringResource(R.string.scheduled_task_field_active_window))
-            Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f)) {
-                    PickerRow(
-                        title = stringResource(R.string.scheduled_task_field_start_date),
-                        value = startDateMs?.let { dateLabel(it) }
-                            ?: stringResource(R.string.scheduled_task_date_any),
-                        onClick = { showStartPicker = true },
-                        onClear = if (startDateMs != null) ({ onStartDateChange(null) }) else null,
-                    )
-                }
-                Box(Modifier.weight(1f)) {
-                    PickerRow(
-                        title = stringResource(R.string.scheduled_task_field_end_date),
-                        value = endDateMs?.let { dateLabel(it) }
-                            ?: stringResource(R.string.scheduled_task_date_any),
-                        onClick = { showEndPicker = true },
-                        onClear = if (endDateMs != null) ({ onEndDateChange(null) }) else null,
-                    )
-                }
-            }
-        }
-
-        // ── Prompt ──
-        if (needsPrompt) {
-            OutlinedTextField(
-                value = prompt,
-                onValueChange = onPromptChange,
-                label = { Text(stringResource(R.string.scheduled_task_field_prompt)) },
-                placeholder = { Text(stringResource(R.string.scheduled_task_field_prompt_hint)) },
-                minLines = 4,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            // [GH#201] Template variables + the automatic date prefix. The
-            // prefix is prepended at FIRE time, so it always carries the real
-            // "today" rather than the day the task was authored.
-            Text(
-                stringResource(R.string.scheduled_task_prompt_template_hint),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-            )
-        } else {
-            Text(
-                stringResource(R.string.scheduled_task_rerun_note),
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        // ── Model (optional) ──
-        PickerRow(
-            title = stringResource(R.string.scheduled_task_field_model),
-            value = modelDisplay ?: stringResource(R.string.scheduled_task_model_default),
-            onClick = { showModelPicker = true },
-            onClear = if (modelDisplay != null) ({ onPickModel(null, null) }) else null,
-        )
-
-        HorizontalDivider()
-
-        MinisOutlinedButton(onClick = onRunNow, enabled = canRunNow, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.scheduled_task_run_now))
-        }
-        MinisButton(onClick = onSave, enabled = canSave, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.scheduled_task_save))
-        }
-        if (!isNew) {
-            MinisOutlinedButton(
-                onClick = onDelete,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.scheduled_task_delete)) }
-        }
-    }
-
-    if (showSessionPicker) {
-        SessionPickerDialog(vm = vm, onDismiss = { showSessionPicker = false }) { id, title ->
-            onPickSession(id, title); showSessionPicker = false
-        }
-    }
-    if (showMessagePicker && targetSessionId != null) {
-        MessagePickerDialog(vm = vm, sessionId = targetSessionId, onDismiss = { showMessagePicker = false }) { id, preview ->
-            onPickMessage(id, preview); showMessagePicker = false
-        }
-    }
-    if (showFolderPicker) {
-        WorkspacePickerDialog(
-            vm = vm,
-            currentId = newSessionFolderId,
-            onDismiss = { showFolderPicker = false },
-        ) { id, name ->
-            onPickFolder(id, name); showFolderPicker = false
-        }
-    }
-    // [T-android-scheduled-lateinit-crash-156] `vm.providerRepository` is null
-    // when the Application is half-built (safe-mode / aborted onCreate); the
-    // editor is reachable in exactly that state via a scheduled-task
-    // notification tap. Gating the whole block here keeps the picker from
-    // reading an unassigned lateinit — the row's label and the "use default
-    // model" behaviour are unaffected.
-    val providerRepo = vm.providerRepository
-    if (showModelPicker && providerRepo != null) {
-        // [T-android-scheduled-task-model-binding] Reuse the chat-screen's
-        // ModelPickerSheet so groups and individual entries are both
-        // selectable; the editor only needs the JSON shape that
-        // ChatSessionEntity.modelBinding uses, so we synthesize it from the
-        // picker's three callback shapes (group / group+entry / standalone
-        // entry). The picker doesn't surface a "default model" option — we
-        // model that as null binding via the row's onClear action above.
-        val cfg by providerRepo.config.collectAsStateWithLifecycle()
-        val entryById: (String) -> com.openminis.app.data.model.ModelEntry? = { id ->
-            cfg.modelEntries.firstOrNull { it.id == id }
-        }
-        val groupById: (String) -> com.openminis.app.data.model.ModelGroup? = { id ->
-            cfg.modelGroups.firstOrNull { it.id == id }
-        }
-        // Pre-highlight the user's prior pick when re-opening the sheet:
-        //   - binding pinned to a group → highlight that group
-        //   - binding pinned to an entry → highlight that entry (no group)
-        //   - binding == null ("use default") → fall through to the app's
-        //     default primary group so the user sees it as the implicit
-        //     current selection (instead of an empty radio everywhere).
-        val preselectGroupId: String?
-        val preselectEntryId: String?
-        run {
-            val b = modelBindingForPreselect
-            val parsed = b?.let { json ->
-                runCatching { org.json.JSONObject(json) }.getOrNull()
-            }
-            val ptype = parsed?.optString("type")
-            preselectGroupId = when {
-                ptype == "group" -> parsed.optString("groupId").takeIf { it.isNotEmpty() }
-                b == null -> cfg.defaultPrimaryGroupId
-                else -> null
-            }
-            preselectEntryId = if (ptype == "entry") {
-                parsed.optString("entryId").takeIf { it.isNotEmpty() }
-            } else null
-        }
-        com.openminis.app.ui.chat.ModelPickerSheet(
-            groups = cfg.modelGroups,
-            selectedGroupId = preselectGroupId,
-            activeEntryId = preselectEntryId,
-            defaultPrimaryGroupId = cfg.defaultPrimaryGroupId,
-            config = cfg,
-            providerRepository = providerRepo,
-            onSelectGroup = { groupId ->
-                val name = groupById(groupId)?.name ?: "Group"
-                val json = """{"type":"group","groupId":"$groupId"}"""
-                onPickModel(json, name); showModelPicker = false
-            },
-            onSelectGroupEntry = { _, entryId ->
-                // User explicitly picked a single entry inside a group → pin
-                // to that entry; matches the chat screen's per-group entry
-                // override semantics.
-                val entry = entryById(entryId)
-                val name = entry?.model?.displayName ?: "Model"
-                val json = """{"type":"entry","entryId":"$entryId"}"""
-                onPickModel(json, name); showModelPicker = false
-            },
-            onSelectEntry = { entryId ->
-                val entry = entryById(entryId)
-                val name = entry?.model?.displayName ?: "Model"
-                val json = """{"type":"entry","entryId":"$entryId"}"""
-                onPickModel(json, name); showModelPicker = false
-            },
-            onDismiss = { showModelPicker = false },
-        )
-    }
-    if (showStartPicker) {
-        DateDialog(initialMs = startDateMs, onDismiss = { showStartPicker = false }) {
-            onStartDateChange(it); showStartPicker = false
-        }
-    }
-    if (showEndPicker) {
-        DateDialog(initialMs = endDateMs, onDismiss = { showEndPicker = false }) {
-            onEndDateChange(it); showEndPicker = false
-        }
-    }
-}

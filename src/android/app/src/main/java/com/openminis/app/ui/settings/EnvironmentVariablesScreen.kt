@@ -24,12 +24,12 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -294,7 +294,6 @@ fun EnvironmentVariablesScreen(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
     }
 
     // Add/Edit sheet
@@ -443,7 +442,6 @@ private fun EnvVarFormSheet(
                 Spacer(Modifier.height(16.dp))
                 SettingsSwitchRow(
                     title = stringResource(R.string.env_var_enabled),
-                    helpText = stringResource(R.string.env_var_enabled_hint),
                     checked = enabledFlag,
                     onCheckedChange = { enabledFlag = it },
                     showDivider = false,

@@ -109,6 +109,10 @@ class OpenAIProvider private constructor(
      * 用来过 sub2api 的 codex_cli_only 之类准入校验。默认关闭。
      */
     var codexClientFingerprintEnabled: Boolean = false
+    /** Module-owned loopback transports must retain their channel's own client/device identity. */
+    var appClientIdentityEnabled: Boolean = true
+    /** [T-sse-idle-timeout] TTFB budget for this instance; ProviderFactory fills it from ResponseIdleTimeoutSetting. */
+    var responseIdleTimeoutSec: Int = com.openminis.app.provider.ResponseIdleTimeoutSetting.DEFAULT_SECONDS
 
     /**
      * [port-upstream-1.16][T-quota-codex-subscription] Instance tag set by
@@ -119,25 +123,21 @@ class OpenAIProvider private constructor(
 
     /**
      * [T-android-xai-priority] Whether this provider speaks xAI's Priority
-     * Processing extension, i.e. whether it is eligible to carry
-     * `service_tier: "priority"` when the user's global Fast Mode is on.
+     * Processing extension, i.e. may carry `service_tier: "priority"` when the
+     * user's global Fast Mode is on.
      *
-     * This is a CAPABILITY flag, not the user's choice. The choice lives in
-     * the app-level [com.openminis.app.data.FastModePrefs] toggle that Codex
-     * Fast Mode already uses, and is read at request-BUILD time (see
-     * [buildRequestBody]) so flipping it applies to the very next request of
-     * an ongoing session — including offload / title-gen calls that never pass
-     * through ChatViewModel. Storing the user's answer here instead would
-     * freeze it at provider-construction time and miss those.
+     * A CAPABILITY flag, not the user's choice: that lives in the app-level
+     * [com.openminis.app.data.FastModePrefs] toggle and is read at request-BUILD
+     * time (see [buildRequestBody]), so flipping it applies to the very next
+     * request of an ongoing session — including offload / title-gen calls that
+     * never pass through ChatViewModel. Storing the answer here would freeze it
+     * at construction time and miss those.
      *
-     * False by default so every other provider's body is byte-for-byte
-     * unchanged. That matters beyond tidiness: `service_tier` is an xAI
-     * extension, and OpenAI-compatible relays that reject unknown body keys
-     * would 400 on it, so ProviderFactory sets this for ProviderType.xAI alone.
-     * A post-construction var rather than a constructor parameter for the same
-     * reason as [thinkingRuleInstanceId] — xAI resolves through two different
-     * constructors (API key and OAuth), and threading a flag through both
-     * duplicates it.
+     * False by default so every other provider's body stays byte-for-byte
+     * unchanged: `service_tier` is an xAI extension, and relays that reject
+     * unknown keys would 400. A post-construction var for the same reason as
+     * [thinkingRuleInstanceId] — xAI resolves through two constructors (API key
+     * and OAuth) and a constructor parameter would have to be threaded twice.
      */
     var supportsPriorityProcessing: Boolean = false
 
@@ -424,8 +424,8 @@ class OpenAIProvider private constructor(
     }
 
     // Client construction — DoH resolver, timeouts, the shared connection
-    // pool, event tracing and the keyless Zen lane gate — lives in
-    // OpenAILlmHttpClient; this class only consumes the result.
+    // pool and event tracing — lives in OpenAILlmHttpClient; this class only
+    // consumes the result.
     internal val client = OpenAILlmHttpClient.build()
 
     /** Detect OpenRouter base URL. */
@@ -626,6 +626,13 @@ class OpenAIProvider private constructor(
         headers: Map<String, String>,
         body: HttpBody?,
     ): RawPassthroughResult = withContext(Dispatchers.IO) {
+        com.openminis.app.routing.routeTransportOperation(this@OpenAIProvider,
+            com.openminis.app.routing.ModelOperation.RAW_REQUEST, { result: RawPassthroughResult -> when (result.status) {
+                429 -> com.openminis.app.gateway.router.UpstreamVerdict.RateLimited(null)
+                401, 403 -> com.openminis.app.gateway.router.UpstreamVerdict.Fatal
+                in 500..599 -> com.openminis.app.gateway.router.UpstreamVerdict.Retryable
+                else -> null
+            } }) { rawPassthroughRequest(endpoint, method, headers, body) }?.let { return@withContext it.value }
         val url: String = when {
             endpoint != null && endpoint.startsWith("/") ->
                 hostRootURL(endpoint)
@@ -716,6 +723,9 @@ class OpenAIProvider private constructor(
         size: String?,
         quality: String?,
     ): LLMResponse = withContext(Dispatchers.IO) {
+        com.openminis.app.routing.routeTransportOperation(this@OpenAIProvider, com.openminis.app.routing.ModelOperation.IMAGE_GENERATION) {
+            generateImage(prompt, n, size, quality)
+        }?.let { return@withContext it.value }
         // Codex OAuth image models use the existing Responses SSE image_generation tool.
         if (isCodexImageModel) {
             return@withContext sendMessage(
@@ -867,6 +877,9 @@ class OpenAIProvider private constructor(
         size: String? = null,
         quality: String? = null,
     ): LLMResponse = withContext(Dispatchers.IO) {
+        com.openminis.app.routing.routeTransportOperation(this@OpenAIProvider, com.openminis.app.routing.ModelOperation.IMAGE_EDIT) {
+            editImage(prompt, images, n, size, quality)
+        }?.let { return@withContext it.value }
         if (images.isEmpty()) {
             throw LLMError.ProviderError("images/edits requires at least one input image")
         }
@@ -987,7 +1000,8 @@ class OpenAIProvider private constructor(
         }
     }
 
-    override suspend fun generateVideo(prompt: String): LLMResponse = try {
+    override suspend fun generateVideo(prompt: String): LLMResponse = com.openminis.app.routing.routeTransportOperation(
+        this, com.openminis.app.routing.ModelOperation.VIDEO_GENERATION) { generateVideo(prompt) }?.value ?: try {
         videoModeSent = null
         withContext(Dispatchers.IO) {
             ProviderKeyGate.withPermit(callGateKey) {
@@ -1577,6 +1591,7 @@ class OpenAIProvider private constructor(
         override val usesUnifiedReasoningEffort get() = this@OpenAIProvider.usesUnifiedReasoningEffort
         override val thinkingRuleInstanceId get() = this@OpenAIProvider.thinkingRuleInstanceId
         override val codexClientFingerprintEnabled get() = this@OpenAIProvider.codexClientFingerprintEnabled
+        override val appClientIdentityEnabled get() = this@OpenAIProvider.appClientIdentityEnabled
         override fun resolvedServiceTier() = this@OpenAIProvider.resolvedServiceTier()
         override fun endpointURL(defaultPath: String) = this@OpenAIProvider.endpointURL(defaultPath)
         override fun azureUrl(path: String) = this@OpenAIProvider.azureUrl(path)
@@ -1658,27 +1673,3 @@ class OpenAIProvider private constructor(
 
 
 }
-
-/**
- * [T-android-ttfb-upload-split / #188] Per-call state the streaming TTFB
- * watchdog shares with [OkHttpNetTraceListener]. Attached to the streaming
- * request as an OkHttp request tag; the listener fills it in from its
- * event callbacks (which run on OkHttp's I/O thread during `execute()`),
- * and the watchdog coroutine reads it.
- *
- * Why: the watchdog must NOT count request-body UPLOAD time against the
- * 30s time-to-first-byte budget (a 1.3MB body over a slow proxy took 24-27s,
- * leaving almost nothing for the server, so a healthy server looked like a
- * dead connection — #188). The listener signals [uploadDoneAtNanos] on
- * `requestBodyEnd`; only then does the real TTFB clock start. [connection]
- * is captured so the watchdog can evict THIS ONE physical connection on
- * timeout (never the whole pool — a sibling session's healthy connection
- * must survive).
- */
-internal class CallWatchState {
-    /** Set by requestBodyEnd — the moment upload finished (monotonic nanos). */
-    val uploadDoneAtNanos = java.util.concurrent.atomic.AtomicLong(0L)
-    /** Physical connection serving this call, captured at connectionAcquired. */
-    val connection = java.util.concurrent.atomic.AtomicReference<okhttp3.Connection?>(null)
-}
-

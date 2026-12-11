@@ -19,13 +19,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.openminis.app.ui.components.MinisCenterTopBar
@@ -119,13 +119,12 @@ fun MemoryManagementScreen(
 
         // Always-visible global toggle — sits above the file list so the
         // user finds it whether or not any memory files exist yet.
-        SettingsSection(
-            header = stringResource(R.string.settings_memory_global_header),
-            footer = stringResource(R.string.settings_memory_global_footer),
-        ) {
+        // [T-no-echo-header] Header "默认" above a single switch whose title
+        // already starts with 默认: one row does not need a title of its own.
+        SettingsSection {
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_memory_global_enabled_title),
-                helpText = stringResource(R.string.settings_memory_global_enabled_subtitle),
+                helpText = stringResource(R.string.settings_memory_global_footer),
                 checked = globalMemoryOn,
                 onCheckedChange = { newValue ->
                     globalMemoryOn = newValue
@@ -134,13 +133,11 @@ fun MemoryManagementScreen(
                 showDivider = false,
             )
         }
-        SettingsSection(
-            header = stringResource(R.string.memory_evolution_header),
-            footer = stringResource(R.string.memory_evolution_footer),
-        ) {
+        // [T-no-echo-header] Same shape: header "自我进化" over a row called 进化.
+        SettingsSection {
             SettingsRow(
                 title = stringResource(R.string.settings_evolution),
-                helpText = stringResource(R.string.memory_evolution_open),
+                helpText = stringResource(R.string.memory_evolution_footer),
                 onClick = onEvolutionClick,
                 showDivider = false,
             )

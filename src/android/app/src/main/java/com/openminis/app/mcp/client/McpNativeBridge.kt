@@ -202,6 +202,29 @@ object McpNativeBridge {
         tool: String,
         arguments: JSONObject,
     ): McpJsonRpc.CallOutcome {
+        return callTool(context, repo, sessionId, server, tool, arguments, null)
+    }
+
+    suspend fun callToolCancellable(
+        context: Context,
+        repo: MCPRepository,
+        sessionId: String,
+        server: String,
+        tool: String,
+        arguments: JSONObject,
+    ): McpJsonRpc.CallOutcome = awaitMcpRequest { options ->
+        callTool(context, repo, sessionId, server, tool, arguments, options)
+    }
+
+    private fun callTool(
+        context: Context,
+        repo: MCPRepository,
+        sessionId: String,
+        server: String,
+        tool: String,
+        arguments: JSONObject,
+        options: McpRequestOptions?,
+    ): McpJsonRpc.CallOutcome {
         val (client, cfg) = clientFor(context, repo, sessionId, server)
         if (MCPToolPolicy.isDisabled(context, cfg.id, tool)) {
             throw McpError(
@@ -209,7 +232,7 @@ object McpNativeBridge {
                 "MCP tool \"$tool\" on ${cfg.id} is disabled in Settings → MCP.",
             )
         }
-        val result = client.callTool(tool, arguments)
+        val result = client.callTool(tool, arguments, options)
         // [T-mcp-output-limit] Bound the model-facing text at the MCP boundary
         // (pi mcp/src/output-limit.ts): middle cut past 20KB with head/tail and
         // a token-estimate warning, full text spilled into THIS session's

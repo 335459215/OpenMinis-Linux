@@ -37,14 +37,14 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Text
 import com.openminis.app.ui.components.MinisCenterTopBar
 import androidx.compose.runtime.Composable
@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import com.openminis.app.data.model.ModelGroup
+import com.openminis.app.gateway.router.RouteTuning
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.R
 import com.openminis.app.ui.components.MinisOutlinedButton
@@ -73,7 +74,6 @@ import com.openminis.app.ui.components.SwipeRowActions
 import com.openminis.app.ui.components.SectionCard
 import com.openminis.app.ui.components.SectionDesign
 import com.openminis.app.ui.components.SectionDivider
-import com.openminis.app.ui.components.SectionFooter
 import com.openminis.app.ui.components.SectionHeader
 import com.openminis.app.ui.RoutingStrategyUi
 @OptIn(ExperimentalMaterial3Api::class)
@@ -253,13 +253,16 @@ fun ModelGroupsScreen(
                     }
                 }
 
-                // T313 — Section 2 (Defaults). Two dropdown rows in one card
-                // with SectionDivider between them, footer caption outside.
-                item("defaults_section_spacer") {
-                    Spacer(modifier = Modifier.height(SectionDesign.SectionTopGap))
-                }
+                item("defaults_section_spacer") { Spacer(modifier = Modifier.height(SectionDesign.SectionTopGap)) }
+                // Section 2 (Defaults): five slot rows in one card.
                 item("defaults_section_header") {
-                    SectionHeader(text = stringResource(R.string.model_groups_defaults))
+                    // [T-modelgroups-footer-behind-help] 101 chars of caption here
+                    // pushed the next section off the first screen.
+                    SectionHeaderWithHelp(
+                        text = stringResource(R.string.model_groups_defaults),
+                        helpText = stringResource(R.string.model_groups_primary_is_used_for_main_agent_tasks_sub) +
+                            "\n\n" + stringResource(R.string.model_groups_compact_fallback_footer),
+                    )
                 }
                 item("defaults_section_card") {
                     SectionCard {
@@ -273,7 +276,6 @@ fun ModelGroupsScreen(
                             selectedId = config.defaultPrimaryGroupId,
                             onSelect = { providerRepository.defaultPrimaryGroupId = it },
                         )
-                        SectionDivider()
                         SlotPickerField(
                             label = stringResource(R.string.model_groups_voice_input),
                             groups = groups,
@@ -282,7 +284,6 @@ fun ModelGroupsScreen(
                             selectedId = config.voiceInputGroupId,
                             onSelect = { providerRepository.voiceInputGroupId = it },
                         )
-                        SectionDivider()
                         SlotPickerField(
                             label = stringResource(R.string.model_groups_voice_output),
                             groups = groups,
@@ -291,7 +292,6 @@ fun ModelGroupsScreen(
                             selectedId = config.voiceOutputGroupId,
                             onSelect = { providerRepository.voiceOutputGroupId = it },
                         )
-                        SectionDivider()
                         SlotPickerField(
                             label = stringResource(R.string.model_groups_vision),
                             groups = groups,
@@ -300,7 +300,6 @@ fun ModelGroupsScreen(
                             selectedId = config.visionGroupId,
                             onSelect = { providerRepository.visionGroupId = it },
                         )
-                        SectionDivider()
                         SlotPickerField(
                             label = stringResource(R.string.model_groups_compact_fallback),
                             groups = groups,
@@ -308,14 +307,9 @@ fun ModelGroupsScreen(
                             instances = config.instances,
                             selectedId = config.compactFallbackGroupId,
                             onSelect = { providerRepository.compactFallbackGroupId = it },
+                            showDivider = false,
                         )
                     }
-                }
-                item("defaults_section_footer") {
-                    SectionFooter(
-                        text = stringResource(R.string.model_groups_primary_is_used_for_main_agent_tasks_sub) +
-                            "\n" + stringResource(R.string.model_groups_compact_fallback_footer),
-                    )
                 }
             }
 
@@ -369,7 +363,11 @@ fun ModelGroupsScreen(
                 MinisTextButton(
                     onClick = {
                         if (newGroupName.isNotBlank()) {
-                            val newGroup = ModelGroup(name = newGroupName.trim()).also(providerRepository::addGroup)
+                            // [T-gateway-routing-screen] A hand-made group starts on the gateway's default strategy.
+                            val newGroup = ModelGroup(
+                                name = newGroupName.trim(),
+                                strategy = RouteTuning.defaultStrategy,
+                            ).also(providerRepository::addGroup)
                             // Auto-set as primary default if it's the first group
                             if (config.modelGroups.size == 1 && config.defaultPrimaryGroupId == null) {
                                 providerRepository.defaultPrimaryGroupId = newGroup.id
@@ -496,11 +494,13 @@ private fun LazyListScope.agentLoopModelsSectionItems(
     // applies horizontal insets, surface fill, and rounded corners only
     // on the first/last row. SectionDivider is emitted as its own item
     // between rows so the inner card reads as one continuous panel.
-    item("agent_loop_section_spacer") {
-        Spacer(modifier = Modifier.height(SectionDesign.SectionTopGap))
-    }
+    item("agent_loop_section_spacer") { Spacer(modifier = Modifier.height(SectionDesign.SectionTopGap)) }
     item("agent_loop_section_header") {
-        SectionHeader(text = stringResource(R.string.agent_loop_section_title))
+        // [T-modelgroups-footer-behind-help] Same 104-char caption problem.
+        SectionHeaderWithHelp(
+            text = stringResource(R.string.agent_loop_section_title),
+            helpText = stringResource(R.string.agent_loop_section_footer),
+        )
     }
 
     if (isEmpty) {
@@ -623,10 +623,6 @@ private fun LazyListScope.agentLoopModelsSectionItems(
                 Text(stringResource(R.string.agent_loop_section_add_groups))
             }
         }
-    }
-
-    item("agent_loop_section_footer") {
-        SectionFooter(text = stringResource(R.string.agent_loop_section_footer))
     }
 
     item("bottom_gap") { Spacer(modifier = Modifier.height(SectionDesign.SectionTopGap)) }
@@ -868,11 +864,8 @@ private fun GroupRow(
     val isPrimary = config.defaultPrimaryGroupId == group.id
     val isSub = config.defaultSubGroupId == group.id
     val strategyLabel = stringResource(RoutingStrategyUi.titleRes(group.strategy))
-    // [T-disabled-provider-via-group-android] Count members whose provider
-    // instance is currently enabled — that's what the runtime resolver
-    // will actually consider. When every member sits behind a disabled
-    // provider, surface a warning so the user understands why the group
-    // appears empty in chat.
+    // [T-disabled-provider-via-group-android] Count members behind an enabled provider — that is what the
+    // runtime resolver considers, so an all-disabled group must explain why it looks empty in chat.
     val totalMembers = group.memberEntryIds.size
     val enabledMembers = remember(group.memberEntryIds, membersById, enabledInstanceIds) {
         group.memberEntryIds.count { membersById[it]?.providerInstanceId in enabledInstanceIds }
@@ -938,12 +931,8 @@ private fun GroupRow(
                     )
                 }
             }
-            // [T-disabled-provider-via-group-android] Surface "M of N
-            // disabled" when any member's provider is off so the user
-            // doesn't have to drill into the detail page to learn that
-            // the group isn't fully usable. Total count stays prominent
-            // because it's still the source of truth for what's in the
-            // group; the parenthetical reports disabled count.
+            // [T-disabled-provider-via-group-android] "M of N disabled" saves a drill-down; total stays
+            // prominent because it is still the count of what the group holds.
             val disabledCount = totalMembers - enabledMembers
             // [T-hardcoded-strings] "models (N disabled)" was English-only.
             val subtitleText = if (disabledCount > 0) {

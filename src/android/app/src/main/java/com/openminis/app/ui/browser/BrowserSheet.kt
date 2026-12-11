@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -153,8 +156,8 @@ fun BrowserSheet(
     }
 
     val accent = MaterialTheme.colorScheme.primary
-    val secondaryBg = MaterialTheme.colorScheme.surfaceContainer
-    val tertiaryBg = MaterialTheme.colorScheme.surfaceContainerHigh
+    val secondaryBg = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.56f)
+    val tertiaryBg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.48f)
 
     // Mirror iOS onAppear: ensure at least one tab exists when the sheet opens.
     // Callers should also call `ensureTabForUI()` before flipping the sheet
@@ -198,7 +201,7 @@ fun BrowserSheet(
             ) {
                 IconButton(
                     onClick = { scope.launch { tabPool.newTabFromUI() } },
-                    enabled = tabs.size < 3 && !isAgentBusy,
+                    enabled = tabs.size < BrowserTabPool.MAX_TABS && !isAgentBusy,
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(m3Icon(Icons.Default.Add), contentDescription = stringResource(R.string.browser_new_tab), modifier = Modifier.size(20.dp))
@@ -214,7 +217,11 @@ fun BrowserSheet(
                         val title = tab.manager.pageTitle.collectAsStateWithLifecycle().value
                         val domain = tab.manager.currentURL.collectAsStateWithLifecycle().value
                             .let { url -> try { java.net.URI(url).host } catch (_: Exception) { null } }
-                        val displayTitle = title.ifEmpty { domain ?: "Tab ${tab.id}" }
+                        // [T-browser-tab-name] 空标签页原来显示 "Tab 0" —— 那是
+                        // 内部 id，用户看不懂，而且和后面的 "1/3" 并排看着像
+                        // 分页器。空态就叫「新标签页」，有站点名才显示站点名。
+                        val newTabLabel = stringResource(R.string.browser_new_tab)
+                        val displayTitle = title.ifEmpty { domain ?: newTabLabel }
                             .take(20)
                         val isSelected = tab.id == selectedTabId
 
@@ -227,15 +234,19 @@ fun BrowserSheet(
                             onClose = { scope.launch { tabPool.closeTabFromUI(tab.id) } },
                         )
                     }
-                    item {
-                        Text(
-                            "${tabs.size}/3",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
+                    // [T-browser-tab-count] 只剩一个标签页时不印 "1/3"：那时它是
+                    // 噪音，还容易被读成分页器。开了多个才显示占用。
+                    if (tabs.size > 1) {
+                        item {
+                            Text(
+                                "${tabs.size}/${BrowserTabPool.MAX_TABS}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.padding(start = 4.dp),
+                            )
+                        }
                     }
                 }
                 IconButton(
@@ -270,6 +281,7 @@ fun BrowserSheet(
                             R.string.browser_engine_stale,
                             engineSnapshot.chromeLabel,
                             WebViewEngine.lag(engineSnapshot.major),
+                            WebViewEngine.TARGET_MAJOR,
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -448,6 +460,12 @@ fun BrowserSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(secondaryBg)
+                    // [T-browser-navbar-inset] 浏览器是全屏自绘的窗口，底部这条
+                    // 工具条原来只留 4dp，图标落在系统导航栏（y≥2156）里，看不清
+                    // 也点不准 —— 实测「后退 / 前进 / 下载 / 刷新 / 手机 / 分享」
+                    // 六个图标全部变成了浅灰水印。这里补上导航栏 inset，并保留
+                    // 原来的 4dp 呼吸量。
+                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,

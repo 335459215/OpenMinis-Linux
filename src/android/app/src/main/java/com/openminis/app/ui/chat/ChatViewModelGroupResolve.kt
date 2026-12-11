@@ -29,6 +29,7 @@ internal fun pickGroupTarget(
     needed: Set<ModelCapability>,
     sessionKey: String,
     complexRequest: Boolean = false,
+    consume: Boolean = false,
 ): Pair<ModelEntry, String?>? {
     val decision = CapabilityRouter.decide(available, needed, preferredEntryId)
     val members = decision.members
@@ -45,11 +46,12 @@ internal fun pickGroupTarget(
         preferredEntryId = preferredEntryId,
         sessionKey = sessionKey,
         complexRequest = complexRequest,
+        consume = consume,
     ) ?: return null
     // Error-path bookkeeping: the agent loop cools down "the member that
     // just 429'd" by passing its entryId explicitly to
     // GroupRoutingState.markRoutingCooldownFor.
-    GroupRoutingState.noteServed(pick.entry.id)
+    if (consume) GroupRoutingState.noteServed(pick.entry.id)
     val reason = listOfNotNull(decision.reason, pick.reason)
         .joinToString("; ")
         .ifBlank { null }
@@ -80,6 +82,7 @@ internal fun ChatViewModel.resolveGroupTargetEntry(
     preferredEntryId: String? = null,
     needed: Set<ModelCapability> = emptySet(),
     complexRequest: Boolean = false,
+    consume: Boolean = false,
 ): Pair<ModelEntry, String?>? {
     val group = providerRepository.group(groupId) ?: return null
     // [T-android-group-resolve-skip-uncredentialed] FILTER FIRST, THEN
@@ -110,6 +113,7 @@ internal fun ChatViewModel.resolveGroupTargetEntry(
         needed,
         realSessionId.ifEmpty { sessionId },
         complexRequest,
+        consume,
     )
 }
 
@@ -133,7 +137,6 @@ internal fun ChatViewModel.applyGroupEntry(
     // [T-credential-pool-x] Pick from the rotation pool; the record lets
     // the error path cool exactly the credential slot this send used.
     val credential = providerRepository.requestCredential(instance)
-    GroupRoutingState.noteServingInstance(groupId, instance.id)
     val apiKey = credential?.first ?: ""
 
     currentModel = targetEntry.model

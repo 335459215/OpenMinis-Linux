@@ -51,6 +51,42 @@ object PluginCatalog {
             description = "Ask questions about public GitHub repositories.",
             url = "https://mcp.deepwiki.com/mcp",
         ),
+        McpPreset(
+            id = "mdn_mcp",
+            name = "MDN Web Docs",
+            description = "MDN web platform docs, search, and browser compatibility data.",
+            url = "https://mcp.mdn.mozilla.net/",
+        ),
+        McpPreset(
+            id = "qt_docs_mcp",
+            name = "Qt Documentation",
+            description = "Search the official Qt framework documentation.",
+            url = "https://qt-docs-mcp.qt.io/mcp",
+        ),
+        McpPreset(
+            id = "gitmcp_mcp",
+            name = "GitMCP Docs",
+            description = "Interactive documentation for public GitHub repositories.",
+            url = "https://gitmcp.io/docs",
+        ),
+        McpPreset(
+            id = "coingecko_mcp",
+            name = "CoinGecko",
+            description = "Crypto prices, markets, and exchange data, no API key needed.",
+            url = "https://mcp.api.coingecko.com/mcp",
+        ),
+        McpPreset(
+            id = "parallel_search_mcp",
+            name = "Parallel Search",
+            description = "Free web search and page fetching for agents, no key required.",
+            url = "https://search.parallel.ai/mcp",
+        ),
+        McpPreset(
+            id = "fetch_url_mcp",
+            name = "Fetch URL",
+            description = "Fetch any public URL and extract its readable text content.",
+            url = "https://mcp.build/mcp/fetch-url",
+        ),
         // [T-mcp-builtin-servers] Five zero-dependency Python stdio servers
         // bundled under /usr/local/lib/minis-mcp-servers/ (ported from the
         // built-in MCP presets). They need only python3 in the guest —

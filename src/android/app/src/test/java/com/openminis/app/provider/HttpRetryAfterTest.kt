@@ -119,6 +119,40 @@ class HttpRetryAfterTest {
     }
 
     @Test
+    fun `a relay 503 mapped to TransientError still falls back`() {
+        // [T-transient-5xx-fallback] The relay mappers put a 5xx into
+        // TransientError. Before this, isFallbackable answered false for it, so
+        // a dead channel burned every same-provider retry (~31s) and failed the
+        // turn while a healthy group member was idle.
+        val relay503 = LLMError.TransientError("[503] Service temporarily unavailable")
+        assertTrue(relay503.isFallbackable)
+        assertEquals(503, relay503.httpStatus)
+        assertTrue(relay503.isCapacityRejection)
+        // A stall carries no status token, so its resume semantics never turn
+        // into a fallback.
+        val stall = LLMError.TransientError("stream stalled", stalledAfterFirstEvent = true)
+        assertFalse(stall.isFallbackable)
+        assertNull(stall.httpStatus)
+        assertFalse(stall.isCapacityRejection)
+    }
+
+    @Test
+    fun `httpStatus reads the stamped token and nothing else`() {
+        // [T-relay-5xx-root-cause] One parser: the ladder, the retry budget and
+        // the diagnostics all read this number instead of three regex copies.
+        assertEquals(503, LLMError.ProviderError("[503] no_available_providers").httpStatus)
+        assertEquals(429, LLMError.ProviderError("[429] 无可用渠道").httpStatus)
+        assertEquals(429, LLMError.RateLimited(detail = "[429] too many requests").httpStatus)
+        assertNull(LLMError.ProviderError("The model does not exist").httpStatus)
+        // A bare number in prose is not a status token.
+        assertNull(LLMError.ProviderError("error 503 from upstream").httpStatus)
+        assertFalse(LLMError.ProviderError("[404] not found").isCapacityRejection)
+        assertTrue(LLMError.ProviderError("[500] internal").isCapacityRejection)
+        assertTrue(LLMError.ProviderError("[599] edge").isCapacityRejection)
+        assertFalse(LLMError.ProviderError("[600] impossible").isCapacityRejection)
+    }
+
+    @Test
     fun `snippets are redacted before reaching UI`() {
         val err = HttpRetryAfter.map429(
             """invalid key sk-abcdefghijklmnop1234 for bearer AbCdEf0123456789 api_key=deadbeefcafebabe0123""",

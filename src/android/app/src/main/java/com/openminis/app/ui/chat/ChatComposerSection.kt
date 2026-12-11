@@ -1,4 +1,5 @@
 package com.openminis.app.ui.chat
+import com.openminis.app.ui.glass.glassMaterial
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -222,7 +223,7 @@ internal fun ChatComposerSlashAndMentionPopups(
                                 // T240: keep a thin visible border instead of the
                                 // diffuse 8dp halo that bled out past the panel edge.
                                 .shadow(elevation = 3.dp, shape = RoundedCornerShape(10.dp))
-                                .background(ChatColors.inputBg, RoundedCornerShape(10.dp))
+                                .glassMaterial(com.openminis.app.ui.glass.GlassRole.Strong, RoundedCornerShape(10.dp), overlay = true)
                                 .border(0.5.dp, ChatColors.toolBorder, RoundedCornerShape(10.dp)),
                         ) {
                             androidx.compose.foundation.lazy.LazyColumn(
@@ -393,7 +394,7 @@ internal fun ChatComposerSlashAndMentionPopups(
                                 )
                                 .padding(horizontal = 12.dp)
                                 .shadow(elevation = 8.dp, shape = RoundedCornerShape(10.dp))
-                                .background(ChatColors.inputBg, RoundedCornerShape(10.dp))
+                                .glassMaterial(com.openminis.app.ui.glass.GlassRole.Strong, RoundedCornerShape(10.dp), overlay = true)
                                 .border(0.5.dp, ChatColors.toolBorder, RoundedCornerShape(10.dp)),
                         ) {
                             if (groupChatMentioning) {

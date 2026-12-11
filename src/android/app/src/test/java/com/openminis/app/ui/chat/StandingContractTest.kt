@@ -19,7 +19,9 @@ class StandingContractTest {
         assertTrue(block.contains("Persona reminder (SOUL.md): stay in the configured persona '富江'"))
         assertTrue(block.contains("Session-scoped standing rules"))
         assertTrue(block.contains("Global standing rules (GLOBAL.md)"))
-        assertTrue(block.contains("BINDING instructions"))
+        // [T-standing-fact-not-order] "BINDING instructions" became a
+        // statement of what the rules are, not what the model must go do.
+        assertTrue(block.contains("binding constraints"))
         assertTrue(block.contains("latest message still wins"))
     }
 

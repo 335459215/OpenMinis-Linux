@@ -29,6 +29,33 @@ class CompactFallbackPolicyTest {
     }
 
     @Test
+    fun longHistorySplitsAbovePerModelBudgetWithoutAnOversizedMessage() {
+        val messages = List(64) { index ->
+            "Message $index: " + "ordinary history ".repeat(500)
+        }
+        val estimatedTokens = ChatViewModel.estimateCompactTokens(messages.joinToString("\n\n"))
+        for (contextWindow in listOf(32_000, 128_000, 200_000)) {
+            val tokenBudget = ChatViewModel.compactSegmentTokenBudget(contextWindow)
+            // Only the combined history is oversized, not a giant source field.
+            assertTrue(messages.all { ChatViewModel.estimateCompactTokens(it) < tokenBudget })
+            assertEquals(
+                estimatedTokens > tokenBudget,
+                ChatViewModel.shouldProactivelySplit(
+                    messageCount = messages.size,
+                    estimatedTokens = estimatedTokens,
+                    tokenBudget = tokenBudget,
+                    depth = 0,
+                    callsAlreadySpent = 0,
+                    callBudget = ChatViewModel.compactCallBudgetFor(estimatedTokens, tokenBudget),
+                    maxDepth = ChatViewModel.compactMaxDepthFor(estimatedTokens, tokenBudget),
+                ),
+            )
+        }
+        assertTrue(estimatedTokens > ChatViewModel.compactSegmentTokenBudget(128_000))
+        assertTrue(estimatedTokens < ChatViewModel.compactSegmentTokenBudget(200_000))
+    }
+
+    @Test
     fun segmentBudgetClampsAndTriggersOnlyWhenOverBudget() {
         assertEquals(8_000, ChatViewModel.compactSegmentTokenBudget(20_000))
         assertEquals(750_000, ChatViewModel.compactSegmentTokenBudget(1_000_000))

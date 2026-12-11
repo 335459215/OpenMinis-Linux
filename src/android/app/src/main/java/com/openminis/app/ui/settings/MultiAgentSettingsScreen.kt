@@ -11,8 +11,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Groups
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
+import com.openminis.app.ui.components.MinisMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -87,7 +87,6 @@ fun MultiAgentSettingsScreen(
         ) {
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_multi_agent_enable),
-                helpText = stringResource(R.string.settings_multi_agent_enable_subtitle),
                 checked = enabled,
                 onCheckedChange = { repo.setEnabled(it) },
                 icon = Icons.Outlined.Groups,
@@ -167,10 +166,21 @@ fun MultiAgentSettingsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(
-                        stringResource(R.string.settings_multi_agent_attempts),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            stringResource(R.string.settings_multi_agent_attempts),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        // [T-row-help-not-wall] The parenthetical ("1 = no retry;
+                        // retries rotate pool endpoints") is the only part a
+                        // reader cannot infer, and it pushed this row to three
+                        // lines. It goes behind the ?; the visible subtitle keeps
+                        // just the count.
+                        SettingsHelpButton(
+                            title = stringResource(R.string.settings_multi_agent_attempts),
+                            helpText = stringResource(R.string.settings_multi_agent_attempts_help),
+                        )
+                    }
                     Text(
                         stringResource(R.string.settings_multi_agent_attempts_subtitle, subagentMaxAttempts),
                         style = MaterialTheme.typography.bodySmall,
@@ -345,8 +355,15 @@ fun MultiAgentSettingsScreen(
             roles.forEachIndexed { index, role ->
                 SettingsRow(
                     title = role.name + if (role.builtin) "" else " *",
-                    subtitle = role.description +
-                        stringResource(R.string.ma_role_tools_suffix, role.tools.sorted().take(6).joinToString()),
+                    // [T-collab-role-tools-suffix] the subtitle used to append
+                    // the first six tool names (ma_role_tools_suffix), which
+                    // pushed a two-line card to four lines. The tool list is
+                    // an internal contract for the model; a user deciding on
+                    // a role in settings does not need it, and if a role
+                    // detail view ever exists the tools show up there
+                    // naturally. Removed from both locales with the code
+                    // reference.
+                    subtitle = role.description,
                     showChevron = !role.builtin,
                     onClick = if (role.builtin) null else ({ editingRole = role }),
                     showDivider = index < roles.lastIndex,
@@ -354,7 +371,6 @@ fun MultiAgentSettingsScreen(
             }
             SettingsRow(
                 title = stringResource(R.string.settings_collab_roles_import_mindmap),
-                helpText = stringResource(R.string.settings_collab_roles_import_mindmap_subtitle),
                 showChevron = true,
                 onClick = {
                     mindMapDraft = ""
@@ -373,7 +389,6 @@ fun MultiAgentSettingsScreen(
             }
             SettingsRow(
                 title = stringResource(R.string.ma_add_role),
-                helpText = stringResource(R.string.ma_add_role_sub),
                 showChevron = false,
                 onClick = { showAddDialog = true },
                 showDivider = false,
@@ -484,7 +499,6 @@ fun MultiAgentSettingsScreen(
         SettingsSection(footer = stringResource(R.string.settings_shared_controls_footer)) {
             SettingsRow(
                 title = stringResource(R.string.settings_open_tool_limits),
-                helpText = stringResource(R.string.settings_open_tool_limits_sub),
                 onClick = onOpenToolLimits,
                 showDivider = false,
             )
@@ -702,7 +716,7 @@ private fun CollabRoleEditDialog(
     var prompt by remember(initial) { mutableStateOf(initial?.prompt ?: "") }
     var toolsCsv by remember(initial) { mutableStateOf(initial?.tools?.sorted()?.joinToString() ?: "") }
     val valid = name.isNotBlank() && prompt.isNotBlank()
-    androidx.compose.material3.AlertDialog(
+    com.openminis.app.ui.glass.GlassAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (builtin) stringResource(R.string.ma_role_dialog_title_builtin) else if (initial == null) stringResource(R.string.ma_role_dialog_title_new) else stringResource(R.string.ma_role_dialog_title_edit)) },
         text = {

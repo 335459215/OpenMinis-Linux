@@ -44,7 +44,7 @@ class PickGroupTargetTest {
     fun `preferred entry still available is honored`() {
         val a = entry("a", "text")
         val b = entry("b", "text")
-        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a, b), "b", emptySet(), "s1")
+        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a, b), "b", emptySet(), "s1", consume = false)
         assertEquals("b", picked?.first?.id)
     }
 
@@ -54,7 +54,7 @@ class PickGroupTargetTest {
         // session must still proceed on the degraded group, not die.
         val a = entry("a", "text")
         val b = entry("b", "text")
-        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a, b), "gone", emptySet(), "s1")
+        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a, b), "gone", emptySet(), "s1", consume = false)
         assertEquals("a", picked?.first?.id)
     }
 
@@ -64,7 +64,7 @@ class PickGroupTargetTest {
     fun `fallback strategy picks the first available member`() {
         val a = entry("a", "text")
         val b = entry("b", "text")
-        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a, b), null, emptySet(), "s1")
+        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a, b), null, emptySet(), "s1", consume = false)
         assertEquals("a", picked?.first?.id)
     }
 
@@ -73,8 +73,8 @@ class PickGroupTargetTest {
         // Re-entering a chat must never reshuffle its model: the same key
         // resolves to the same member across calls.
         val members = (0 until 5).map { entry("m$it", "text") }
-        val first = pickGroupTarget(group(RoutingStrategy.loadBalance), members, null, emptySet(), "session-42")
-        val second = pickGroupTarget(group(RoutingStrategy.loadBalance), members, null, emptySet(), "session-42")
+        val first = pickGroupTarget(group(RoutingStrategy.loadBalance), members, null, emptySet(), "session-42", consume = false)
+        val second = pickGroupTarget(group(RoutingStrategy.loadBalance), members, null, emptySet(), "session-42", consume = false)
         assertEquals(first?.first?.id, second?.first?.id)
     }
 
@@ -86,7 +86,7 @@ class PickGroupTargetTest {
         val members = (0 until 4).map { entry("m$it", "text") }
         val g = group(RoutingStrategy.loadBalance)
         val distinct = (0 until 40).map { s ->
-            pickGroupTarget(g, members, null, emptySet(), "session-$s")?.first?.id
+            pickGroupTarget(g, members, null, emptySet(), "session-$s", consume = false)?.first?.id
         }.toSet()
         assertEquals(true, distinct.size > 1)
     }
@@ -96,7 +96,7 @@ class PickGroupTargetTest {
         // The index must be taken modulo the available list, so a degraded
         // group (members dropped) still lands on a real member.
         val members = listOf(entry("a", "text"), entry("b", "text"))
-        val picked = pickGroupTarget(group(RoutingStrategy.loadBalance), members, null, emptySet(), "whatever")
+        val picked = pickGroupTarget(group(RoutingStrategy.loadBalance), members, null, emptySet(), "whatever", consume = false)
         assertEquals(true, picked?.first?.id in setOf("a", "b"))
     }
 
@@ -112,12 +112,12 @@ class PickGroupTargetTest {
             null,
             setOf(ModelCapability.IMAGE_INPUT),
             "s1",
-        )
+         consume = false, )
         assertEquals("vision", picked?.first?.id)
     }
 
     @Test
-    fun `image need with no capable member keeps the pool and reports why`() {
+    fun `image need with no capable member returns no route`() {
         val a = entry("a", "text")
         val b = entry("b", "text")
         val picked = pickGroupTarget(
@@ -126,10 +126,8 @@ class PickGroupTargetTest {
             null,
             setOf(ModelCapability.IMAGE_INPUT),
             "s1",
-        )
-        assertEquals("a", picked?.first?.id)
-        // The reason is surfaced to SessionActivityTracker by callers.
-        assertEquals(true, picked?.second?.contains("no group member has") == true)
+         consume = false, )
+        assertNull(picked)
     }
 
     @Test
@@ -142,12 +140,12 @@ class PickGroupTargetTest {
             null,
             setOf(ModelCapability.AUDIO_INPUT),
             "s1",
-        )
+         consume = false, )
         assertEquals("audio", picked?.first?.id)
     }
 
     @Test
-    fun `audio need with no capable member keeps the pool and reports why`() {
+    fun `audio need with no capable member returns no route`() {
         val a = entry("a", "text")
         val b = entry("b", "text")
         val picked = pickGroupTarget(
@@ -156,15 +154,14 @@ class PickGroupTargetTest {
             null,
             setOf(ModelCapability.AUDIO_INPUT),
             "s1",
-        )
-        assertEquals("a", picked?.first?.id)
-        assertEquals(true, picked?.second?.contains("no group member has") == true)
+         consume = false, )
+        assertNull(picked)
     }
 
     @Test
     fun `no need yields a null reason`() {
         val a = entry("a", "text")
-        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a), null, emptySet(), "s1")
+        val picked = pickGroupTarget(group(RoutingStrategy.fallback), listOf(a), null, emptySet(), "s1", consume = false)
         assertNull(picked?.second)
     }
 
@@ -172,13 +169,13 @@ class PickGroupTargetTest {
 
     @Test
     fun `empty pool resolves to null`() {
-        val picked = pickGroupTarget(group(RoutingStrategy.fallback), emptyList(), null, emptySet(), "s1")
+        val picked = pickGroupTarget(group(RoutingStrategy.fallback), emptyList(), null, emptySet(), "s1", consume = false)
         assertNull(picked)
     }
 
     @Test
     fun `empty pool with a preferred entry still resolves to null`() {
-        val picked = pickGroupTarget(group(RoutingStrategy.loadBalance), emptyList(), "a", emptySet(), "s1")
+        val picked = pickGroupTarget(group(RoutingStrategy.loadBalance), emptyList(), "a", emptySet(), "s1", consume = false)
         assertNull(picked)
     }
 }

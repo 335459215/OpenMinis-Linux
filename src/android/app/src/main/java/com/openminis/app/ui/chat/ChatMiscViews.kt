@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.DropdownMenu
+import com.openminis.app.ui.components.MinisMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import com.openminis.app.R
 import com.openminis.app.ui.components.MinisAlertDialog

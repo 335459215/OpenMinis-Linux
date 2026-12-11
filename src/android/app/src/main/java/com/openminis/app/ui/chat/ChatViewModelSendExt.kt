@@ -199,12 +199,14 @@ internal fun ChatViewModel.sendMessage(
     // edited (key / base URL / API type) since the last turn is rebuilt here,
     // so the change applies to THIS turn, not after a re-entry.
     rebuildProviderIfEdited()
-    val initialProvider = currentProvider
+    val initialProvider = publicModelProvider(_activeEntryId.value) ?: currentProvider
     if (initialProvider == null) {
         _error.value = "No provider configured"
         return
     }
     var provider: LLMProvider = initialProvider
+    var servingEntryId = _activeEntryId.value
+    val servingGroupId = _selectedGroupId.value
 
     _error.value = null
 
@@ -233,12 +235,18 @@ internal fun ChatViewModel.sendMessage(
             messageChars = trimmed.length,
             attachmentCount = currentAttachments.size,
         )
-        resolveGroupTargetEntry(
+        val resolvedRoute = resolveGroupTargetEntry(
             groupIdForCaps,
             _activeEntryId.value,
             neededCaps,
             complexRequest = complexTurn,
-        )?.let { (target, reason) ->
+            consume = true,
+        )
+        if (resolvedRoute == null && neededCaps.isNotEmpty()) {
+            _error.value = context.getString(com.openminis.app.R.string.model_group_no_usable_models_badge)
+            return
+        }
+        resolvedRoute?.let { (target, reason) ->
             reason?.let { SessionActivityTracker.updateToolStatus(it.take(80)) }
             val instance = providerRepository.instance(target.providerInstanceId)
             // Non-null by construction (availableMemberEntries required a
@@ -249,9 +257,9 @@ internal fun ChatViewModel.sendMessage(
                 // active pool so a 429 on this turn cools the correct slot
                 // while the next turn rotates to the next key.
                 val credential = providerRepository.requestCredential(instance)
-                GroupRoutingState.noteServingInstance(groupIdForCaps, instance.id)
                 val apiKey = credential?.first ?: ""
                 provider = ProviderFactory.create(instance, apiKey, target.model, context)
+                servingEntryId = target.id
             }
         }
     }
@@ -450,7 +458,7 @@ internal fun ChatViewModel.sendMessage(
         // Refresh OAuth token if needed before sending (mirrors iOS validAccessToken)
         if ((provider as? com.openminis.app.provider.anthropic.AnthropicProvider)?.isOAuth == true) {
             try {
-                val activeEntryId = _activeEntryId.value
+                val activeEntryId = servingEntryId
                 val entry = activeEntryId?.let { id -> providerRepository.config.value.modelEntries.find { it.id == id } }
                 val instance = entry?.let { e -> providerRepository.config.value.instances.find { it.id == e.providerInstanceId } }
                 if (instance != null) {
@@ -462,13 +470,15 @@ internal fun ChatViewModel.sendMessage(
                             providerRepository.saveApiKey(instance.id, freshToken)
                             // Recreate provider with fresh token
                             provider = com.openminis.app.provider.ProviderFactory.create(
-                                instance, freshToken, currentModel ?: provider.model, context
+                                instance, freshToken, provider.model, context
                             )
-                            currentProvider = provider
+                            if (servingEntryId == _activeEntryId.value) currentProvider = provider
                             android.util.Log.i(ChatViewModel.TAG, "OAuth token refreshed before send")
                         }
                     }
                 }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (e: Exception) {
                 android.util.Log.w(ChatViewModel.TAG, "OAuth token refresh failed: ${e.message}")
             }
@@ -487,6 +497,7 @@ internal fun ChatViewModel.sendMessage(
         // Start agent loop with fallback. _isStreaming was set synchronously at top.
         streamLaunched = true
         val runSessionId = activeSessionId
+        val runAttribution = captureRouteAttribution(provider, servingEntryId, servingGroupId)
         streamJob = launchActiveRun(
             runSessionId,
             Dispatchers.IO,
@@ -509,6 +520,7 @@ internal fun ChatViewModel.sendMessage(
                 SessionConcurrencyManager.acquireSlot(activeSessionId)
                 AppLogger.debug(ChatViewModel.TAG_STREAM, "send streamJob slot acquired")
                 SessionActivityTracker.setActive(activeSessionId, onStop = { cancelStream() })
+                provider = readyPublicModelProvider(servingEntryId) ?: provider
 
 
                 // Resolve the active group's fallback strategy
@@ -539,14 +551,17 @@ internal fun ChatViewModel.sendMessage(
                         AppLogger.info(ChatViewModel.TAG_STREAM, "send runVideoGenerationTurn RETURN")
                     } else {
                         AppLogger.info(ChatViewModel.TAG_STREAM, "send runAgentLoop CALL")
-                        runAgentLoop(
+                        kotlinx.coroutines.withContext(com.openminis.app.routing.RoutingExecutionContext(
+                            sessionId = runSessionId,
+                            attribution = runAttribution,
+                        )) { runAgentLoop(
                             provider = provider,
                             systemPrompt = systemPrompt,
                             fallbackProviders = fallbackProviders,
                             fallbackStrategy = activeFallbackStrategy,
                             goalExecutionRun = internalGoalRun,
 
-                        )
+                        ) }
                         AppLogger.info(ChatViewModel.TAG_STREAM, "send runAgentLoop RETURN normal")
                         // Drain any prompts the user queued while this loop was running.
                         // Skipped on cancel: cancelled job won't reach here.

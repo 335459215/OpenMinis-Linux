@@ -6,6 +6,7 @@ import com.openminis.app.data.model.LLMError
 import com.openminis.app.data.model.RoutingStrategy
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.data.repository.markCredentialCooled
+import com.openminis.app.routing.CallAttribution
 
 /**
  * [T-routing-strategy-x] Process-scoped routing state + the pure per-call
@@ -69,22 +70,20 @@ object GroupRoutingState {
     private val cooldownUntil = mutableMapOf<String, Long>()
     // groupId -> sends left in the current quota window (running counter).
     private val quotaRemaining = mutableMapOf<String, Int>()
+    private val quotaNextReset = mutableMapOf<String, Long>()
+    private val quotaConfigReset = mutableMapOf<String, Long?>()
     // entryId -> times this process picked the member (leastUsed signal).
     private val servingCounts = mutableMapOf<String, Int>()
 
-    // [T-credential-pool-x] groupId -> provider instanceId most recently
-    // picked by this process, so the error path can cool the credential
-    // slot of "the provider instance that just 429'd" (see
-    // GroupRoutingState.markCredentialCooldownFor).
-    private val servingInstance = mutableMapOf<String, String>()
-
     /** Test hook only: drop all process state. */
+    @Synchronized
     fun resetForTest() {
         roundRobinCursors.clear()
         cooldownUntil.clear()
         quotaRemaining.clear()
+        quotaNextReset.clear()
+        quotaConfigReset.clear()
         servingCounts.clear()
-        servingInstance.clear()
     }
 
     /**
@@ -93,10 +92,12 @@ object GroupRoutingState {
      * bookmark). Without this the maps leaked stale entries forever and a
      * later group reusing the id could inherit a dead cursor or quota.
      */
+    @Synchronized
     fun clearGroupState(groupId: String) {
         roundRobinCursors.remove(groupId)
         quotaRemaining.remove(groupId)
-        servingInstance.remove(groupId)
+        quotaNextReset.remove(groupId)
+        quotaConfigReset.remove(groupId)
     }
 
     /**
@@ -106,6 +107,7 @@ object GroupRoutingState {
      * deletion), silently warming a stale cold-start for a new member that
      * reuses the id.
      */
+    @Synchronized
     fun pruneEntryStates(activeEntryIds: Set<String>) {
         cooldownUntil.keys.retainAll(activeEntryIds)
         servingCounts.keys.retainAll(activeEntryIds)
@@ -117,52 +119,27 @@ object GroupRoutingState {
      * [untilMs] so subsequent turns route around it instead of hammering
      * the same exhausted channel.
      */
+    @Synchronized
     fun markCooldown(entryId: String, untilMs: Long) {
         cooldownUntil[entryId] = maxOf(cooldownUntil[entryId] ?: 0L, untilMs)
     }
 
     /** Record that [entryId] served a pick (leastUsed signal). */
+    @Synchronized
     fun noteServed(entryId: String) {
         servingCounts[entryId] = (servingCounts[entryId] ?: 0) + 1
     }
 
-    /**
-     * [T-credential-pool-x] Record which provider INSTANCE serves the group
-     * right now — the credential-cooldown analogue of [noteServed].  The
-     * entry alone cannot identify the pool slot: a group member entry only
-     * points at the provider instance, and the credential pick already
-     * happened inside it.
-     */
-    fun noteServingInstance(groupId: String, instanceId: String) {
-        servingInstance[groupId] = instanceId
-    }
-
-    /**
-     * [T-credential-pool-x] Error-path cooldown for the credential the
-     * serving instance last picked.  No-op when the group never recorded an
-     * instance or the error is not a quota/key signal.
-     */
-    fun markCredentialCooldownFor(groupId: String?, error: LLMError, repository: ProviderRepository) {
-        val instanceId = groupId?.let { servingInstance[it] } ?: return
-        repository.markCredentialCooled(instanceId, error)
-    }
-
-    /**
-     * [T-routing-strategy-x-fix] Entry + credential cooldown in one step —
-     * the single call path from the agent loop's 429/容量 error branch.
-     * [entryId] is the member that actually produced the error and is
-     * passed in explicitly: the previous design re-derived it from a
-     * "serving entry" bookmark, which concurrent turns could overwrite
-     * between the pick and the error — cooling the wrong member.
-     */
+    /** The completion carries its entry and credential identity, even after selection changes. */
     fun markRoutingCooldownFor(
-        entryId: String?,
-        groupId: String?,
+        attribution: CallAttribution,
         error: LLMError,
         repository: ProviderRepository,
     ) {
-        markServingCooldownFor(entryId, error)
-        markCredentialCooldownFor(groupId, error, repository)
+        markServingCooldownFor(attribution.entryId, error)
+        val instanceId = attribution.instanceId ?: return
+        val fingerprint = attribution.credentialFingerprint ?: return
+        repository.markCredentialCooled(instanceId, fingerprint, error)
     }
 
     /**
@@ -172,6 +149,7 @@ object GroupRoutingState {
      * signal when non-null (deterministic tests); [random01] drives the
      * weighted roulette wheel.
      */
+    @Synchronized
     fun pick(
         group: ModelGroup,
         members: List<ModelEntry>,
@@ -181,6 +159,7 @@ object GroupRoutingState {
         usageCounts: Map<String, Int>? = null,
         random01: Double = kotlin.random.Random.nextDouble(),
         complexRequest: Boolean = false,
+        consume: Boolean = true,
     ): Pick? {
         if (members.isEmpty()) return null
         // Cooldown filter shared by every strategy; an all-cooled pool
@@ -197,7 +176,7 @@ object GroupRoutingState {
             }
             RoutingStrategy.roundRobin -> {
                 val cursor = roundRobinCursors.getOrDefault(group.id, 0)
-                roundRobinCursors[group.id] = cursor + 1
+                if (consume) roundRobinCursors[group.id] = cursor + 1
                 Pick(active[Math.floorMod(cursor, active.size)], null)
             }
             RoutingStrategy.weighted -> {
@@ -224,7 +203,7 @@ object GroupRoutingState {
             RoutingStrategy.quotaWindow -> {
                 val remaining = syncedQuota(group, nowMs)
                 if (remaining > 0) {
-                    quotaRemaining[group.id] = remaining - 1
+                    if (consume) quotaRemaining[group.id] = remaining - 1
                     Pick(active.first(), null)
                 } else {
                     val hit = active.getOrNull(1) ?: active.first()
@@ -263,6 +242,7 @@ object GroupRoutingState {
      * degrades back to the original order. Every strategy returns the full
      * reordered pool — callers can keep failing over to the end.
      */
+    @Synchronized
     fun pickChain(
         group: ModelGroup,
         members: List<ModelEntry>,
@@ -270,6 +250,7 @@ object GroupRoutingState {
         nowMs: Long = System.currentTimeMillis(),
         usageCounts: Map<String, Int>? = null,
         complexRequest: Boolean = false,
+        consume: Boolean = true,
     ): List<ModelEntry> {
         if (members.isEmpty()) return emptyList()
         val active = cooledActive(members, nowMs)
@@ -281,7 +262,7 @@ object GroupRoutingState {
             }
             RoutingStrategy.roundRobin -> {
                 val cursor = roundRobinCursors.getOrDefault(group.id, 0)
-                roundRobinCursors[group.id] = cursor + 1
+                if (consume) roundRobinCursors[group.id] = cursor + 1
                 val offset = Math.floorMod(cursor, active.size)
                 active.drop(offset) + active.take(offset)
             }
@@ -303,7 +284,7 @@ object GroupRoutingState {
             RoutingStrategy.quotaWindow -> {
                 val remaining = syncedQuota(group, nowMs)
                 if (remaining > 0) {
-                    quotaRemaining[group.id] = remaining - 1
+                    if (consume) quotaRemaining[group.id] = remaining - 1
                     active
                 } else {
                     // Backup leads the fail-over; the primary is the tail of
@@ -341,22 +322,25 @@ object GroupRoutingState {
      * counter via [syncQuotaWindow].
      */
     private fun syncedQuota(group: ModelGroup, nowMs: Long): Int {
-        val stored = quotaRemaining[group.id]
-        if (stored == null) {
-            val seed = group.quotaWindowRemaining ?: 0
-            quotaRemaining[group.id] = seed
-            return seed
+        if (!quotaConfigReset.containsKey(group.id) || quotaConfigReset[group.id] != group.quotaWindowResetAt) {
+            quotaConfigReset[group.id] = group.quotaWindowResetAt
+            group.quotaWindowResetAt?.let { quotaNextReset[group.id] = it }
+                ?: quotaNextReset.remove(group.id)
+            quotaRemaining[group.id] = (group.quotaWindowRemaining ?: 0).coerceAtLeast(0)
         }
-        val resetAt = group.quotaWindowResetAt
-        if (resetAt != null && group.quotaWindowPeriodMs != null && nowMs >= resetAt) {
-            val refill = group.quotaWindowTotal ?: 0
-            quotaRemaining[group.id] = refill
-            return refill
+        val next = quotaNextReset[group.id]
+        val period = group.quotaWindowPeriodMs?.takeIf { it > 0 }
+        if (next != null && period != null && nowMs >= next) {
+            val windows = (nowMs - next).coerceAtLeast(0L) / period + 1L
+            quotaNextReset[group.id] = if (next >= 0 && windows <= (Long.MAX_VALUE - next) / period)
+                next + windows * period else Long.MAX_VALUE
+            quotaRemaining[group.id] = (group.quotaWindowTotal ?: 0).coerceAtLeast(0)
         }
-        return stored
+        return quotaRemaining.getOrPut(group.id) { (group.quotaWindowRemaining ?: 0).coerceAtLeast(0) }
     }
 
     /** Settings hook: push an edited quota value into the running counter. */
+    @Synchronized
     fun syncQuotaWindow(groupId: String, remaining: Int) {
         quotaRemaining[groupId] = remaining
     }
@@ -367,6 +351,7 @@ object GroupRoutingState {
      * same way [pick] does, and refills on a passed reset — the editor shows
      * the same number the router will actually serve next.
      */
+    @Synchronized
     fun currentQuotaRemaining(group: ModelGroup): Int =
         syncedQuota(group, System.currentTimeMillis())
 
@@ -377,6 +362,7 @@ object GroupRoutingState {
      * handle the current turn; the cooldown only shapes future picks.
      * Honours Retry-After when the provider reported one.
      */
+    @Synchronized
     fun markServingCooldownFor(entryId: String?, error: LLMError) {
         if (entryId == null) return
         val retryAfterMs = (error as? LLMError.RateLimited)

@@ -36,7 +36,8 @@ class BrowserTabPool(private val context: Context) {
 
     companion object {
         private const val TAG = "BrowserTabPool"
-        private const val MAX_TABS = 3
+        /** [T-browser-tab-count] 面板要在标签行旁边印 "n/3"，上限得对外可读。 */
+        const val MAX_TABS = 3
         private const val MAX_GLOBAL_TABS = 6
         // Access only on Main. Weak keys do not become an additional pool owner.
         private val pools = java.util.WeakHashMap<BrowserTabPool, Unit>()
@@ -891,11 +892,9 @@ class BrowserTabPool(private val context: Context) {
             _tabs.value = currentTabs
         }
 
-        // Apply the pending blank-page load from createTab() now that we're
-        // in a suspend context. Must happen BEFORE returning so the agent's
-        // first JS evaluation on this tab sees `document.body` populated.
-        // The caller loads a blank page after registering its running action,
-        // so a concurrent close cannot destroy a suspended initial navigation.
+        // Apply the pending blank-page load from createTab() before returning, so
+        // the agent's first JS evaluation sees `document.body`; the caller loads
+        // it after registering its action, so a close cannot destroy the load.
         tab
     }
 

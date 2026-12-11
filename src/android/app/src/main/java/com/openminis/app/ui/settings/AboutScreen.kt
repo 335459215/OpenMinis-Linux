@@ -139,7 +139,10 @@ fun AboutScreen(onBack: () -> Unit) {
                 // no InAppBrowserHost is in the tree above this screen — and
                 // nothing wraps Settings, so the row used to be a dead tap.
                 onClick = { openExternalUrl(context, ProjectRepo.URL) },
-                trailing = { ExternalLinkIcon() },
+                // [T-no-double-trailing-arrow] trailing 里的 `↗` 说「会跳出 App」，
+                // 行尾自带的 `>`（SettingsRow 默认 showChevron）说「会进下一层」。
+                // 同一个行尾两个箭头，语义不同还占地。`↗` 已经说足了，关掉 chevron。
+                showChevron = false,
                 showDivider = false,
             )
         }
@@ -149,17 +152,7 @@ fun AboutScreen(onBack: () -> Unit) {
         // users had no way to trigger a check.
         CheckUpdateSection()
 
-        Spacer(Modifier.height(24.dp))
     }
-}
-
-@Composable
-private fun ExternalLinkIcon() {
-    Text(
-        "↗",
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 /**

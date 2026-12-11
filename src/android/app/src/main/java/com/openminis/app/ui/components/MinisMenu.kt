@@ -170,7 +170,7 @@ fun MinisMenu(
             ) + fadeIn(animationSpec = tween(200)),
             exit = scaleOut(animationSpec = tween(120)) + fadeOut(animationSpec = tween(120)),
         ) {
-            Surface(
+            com.openminis.app.ui.glass.GlassSurface(
                 // [T-android-minis-menu-width] Size to the CONTENT's intrinsic
                 // width (the widest menu item), then clamp to [minWidth, 280dp].
                 // This restores Material3 DropdownMenu's "hug the content" sizing
@@ -191,9 +191,8 @@ fun MinisMenu(
                         spotColor = Color.Black.copy(alpha = 0.35f),
                     ),
                 shape = shape,
-                color = containerColor,
-                tonalElevation = tonalElevation,
-                shadowElevation = 0.dp,
+                role = com.openminis.app.ui.glass.GlassRole.Strong,
+                overlay = true,
                 border = border,
             ) {
                 // Mirrors DropdownMenu's content layout: a vertically-scrollable

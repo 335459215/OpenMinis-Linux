@@ -1,7 +1,7 @@
 package com.openminis.app.ui.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.DropdownMenu
+import com.openminis.app.ui.components.MinisMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text

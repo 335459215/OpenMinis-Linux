@@ -1,6 +1,9 @@
 package com.openminis.app.ui.settings
 
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import com.openminis.app.ui.navigation.LocalHomeTabBarHeight
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -28,14 +32,14 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Remove
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -135,13 +139,32 @@ fun SettingsScaffold(
         // keyboard" rect to scroll a focused TextField into. Without it,
         // adjustResize + edge-to-edge leaves the scrollable column at
         // full height behind the IME and bringIntoView is a no-op.
+        // [T-glass-content-under-topbar] 这里只吃底栏的 inset，顶栏那一段不再
+        // 把整个内容层往下推。原因是玻璃：Haze 模糊的是「内容层」，而内容层
+        // 被 .padding(top) 挡在顶栏下沿之外，顶栏背后永远只有一层纯 background
+        // —— 无论把透明度调到多低、模糊半径调到多大，屏幕上都还是一块浅灰
+        // 色块，用户说「完全没有做到他们那种轻巧、灵动」就是这个。
+        // 会话页（SessionListScreen.kt:808-824）已经这么做了：内容层铺满整个
+        // 窗口，顶栏高度改由内容自己用 Spacer 承担，于是滚动时上方内容会穿到
+        // 顶栏玻璃后面被糊住，玻璃才「看得见」。
+        //
+        // [T-large-title-keeps-status-inset] 但这条只对有顶栏的页面成立。大标题
+        // 根页（largeTitle 且没有 back/actions）根本不画顶栏，内容穿到状态栏
+        // 后面就是「设置」根页滚动时「网关」那一行被 11:22 压掉 —— 没有任何
+        // 玻璃去糊它。这种页面保留原来的 padding，让内容停在状态栏下沿。
+        val hasTopBar = !largeTitle || onBack != null || actions != null
+        val topInset = padding.calculateTopPadding()
         val baseMod = Modifier
             .fillMaxSize()
-            .padding(padding)
+            .padding(top = if (hasTopBar) 0.dp else topInset)
+            .padding(bottom = padding.calculateBottomPadding())
             .imePadding()
         Column(
             modifier = if (scrollable) baseMod.verticalScroll(rememberScrollState()) else baseMod,
         ) {
+            // 顶栏高度从 Scaffold inset 改成内容自己的首部留白：不滚动时第一
+            // 张卡仍然正好落在顶栏下沿，滚动时它会滑到玻璃后面。
+            if (hasTopBar) Spacer(Modifier.height(topInset))
             if (largeTitle) {
                 Text(
                     title,
@@ -151,6 +174,22 @@ fun SettingsScaffold(
                 )
             }
             content()
+            // [T-scaffold-bottom-breathing-room] Without this the last row of a
+            // scrolled page ends exactly at the window edge, and on the four tab
+            // roots the floating glass tab bar sits on top of it — the index
+            // page's last row ("系统") was clipped by 3px. A fixed tail is the
+            // honest fix: this scaffold cannot know whether it is inside the tab
+            // host (it is reused by pushed detail pages too), but a screen whose
+            // content stops flush against the glass edge reads as cut off either
+            // way, so every page gets the same small tail.
+            //
+            // [T-tab-root-bottom-padding] 28dp is enough for a pushed page (its
+            // window ends where the content ends), but a TAB ROOT has the 50dp
+            // floating bar drawn over the same edge — 工具箱's 翻译 row came out
+            // clipped. Inside the tab host the host now reports the bar's real
+            // height and the tail becomes that, so the last row clears the glass
+            // instead of hiding behind it.
+            Spacer(Modifier.height(maxOf(28.dp, LocalHomeTabBarHeight.current)))
         }
     }
 }
@@ -215,35 +254,65 @@ fun SettingsSwitch(
 /**
  * A grouped section — optional small-caps header + rounded card + optional footer caption.
  * Children (SettingsRow / SettingsSwitchRow / …) appear inside the card; dividers auto-inset.
+ *
+ * [T-section-footer-behind-help] A footer used to be printed under the card as a
+ * paragraph, and 140 sections had one — several of them over 100 characters, the
+ * longest 289. On a settings screen the reader is looking for a control, not a
+ * paragraph, so a long footer pushed every section below it out of view while
+ * saying something the user needs once. When the section has a header, the text
+ * now lives behind a ? on that header: same words, none of the height, and the
+ * reader who wants them knows where they are. A section with no header has
+ * nowhere to hang a ?, so its footer still prints — those are the short ones
+ * (the "no models yet" style notes) that read as part of the card.
  */
 @Composable
 fun SettingsSection(
     header: String? = null,
     footer: String? = null,
     modifier: Modifier = Modifier,
+    // [T-save-problem-points-at-the-field] A form whose save action sits in the
+    // top bar cannot answer "why not?" with words any more: the answer is to
+    // take the reader to the empty field. One pulse of a warning-toned border
+    // says "this one" without a toast, a dialog or a paragraph, and it needs no
+    // dismissal.
+    highlight: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val highlightAlpha by animateFloatAsState(
+        targetValue = if (highlight) 1f else 0f,
+        animationSpec = tween(durationMillis = 900),
+        label = "sectionHighlight",
+    )
     // [T-android-settings-ui-md3] Section vertical rhythm normalized to the 4dp
     // grid (fix_android_settings_ui.md #13): 24dp between sections instead of the
     // off-grid 20dp. Applied as top padding so the first section under a TopAppBar
     // keeps a consistent gap too.
+    val footerBehindHelp = header != null && footer != null
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = SectionDesign.SectionTopGap),
     ) {
         if (header != null) {
-            Text(
-                text = header.uppercaseForDisplay(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontWeight = FontWeight.Medium,
-                letterSpacing = 0.5.sp,
+            Row(
                 // [T-android-settings-ui-md3] #5 header→card gap = 8dp (was 6dp,
                 // off-grid). Horizontal stays 32dp to align the header text with
                 // the inset card's content.
-                modifier = Modifier.padding(start = 32.dp, end = 32.dp, bottom = 8.dp),
-            )
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 32.dp, end = 32.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = header.uppercaseForDisplay(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = 0.5.sp,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (footerBehindHelp) SettingsHelpButton(title = header, helpText = footer.orEmpty())
+            }
         }
         // [T-android-settings-section-symmetry] The card carries NO vertical
         // padding of its own: rows already supply 12dp top AND bottom, so any
@@ -256,15 +325,33 @@ fun SettingsSection(
         // asymmetry it cost was invisible in a tall multi-row card and glaring
         // in a single-row one ("Status / Enabled", "Voice Services", the
         // thinking-rules note).
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = SectionDesign.ScreenHorizontalPadding)
-                .clip(SectionDesign.CardShape)
-                .background(SectionDesign.cardColor()),
-            content = content,
-        )
-        if (footer != null) {
+                .then(
+                    if (highlightAlpha > 0f) {
+                        Modifier.border(
+                            width = 1.5.dp,
+                            color = MaterialTheme.colorScheme.error.copy(alpha = highlightAlpha),
+                            shape = SectionDesign.CardShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            com.openminis.app.ui.glass.GlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = SectionDesign.CardShape,
+            ) { Column(content = content) }
+        }
+        // [T-section-footer-behind-help] A section whose header carries the ?
+        // must NOT also print the same text: two copies of one paragraph, and
+        // the printed one keeps pushing the next section down, which is the
+        // exact cost the ? was introduced to remove. Only a headerless section
+        // (nowhere to hang a ?) falls through to the printed footer.
+        if (footer != null && !footerBehindHelp) {
             Text(
                 text = footer,
                 style = MaterialTheme.typography.bodySmall,
@@ -502,6 +589,13 @@ fun SettingsChoiceRow(
     title: String,
     selected: Boolean,
     onSelect: () -> Unit,
+    // [T-choice-row-icon-tile] A first-class `icon` like SettingsRow's, not a
+    // bare `leading` slot. AppearanceScreen passed a naked Icon while the
+    // switch row right below it used `icon =`, so one card showed three
+    // floating glyphs above two 28dp tinted tiles — two rhythms in one list.
+    // Callers that genuinely need custom artwork keep `leading`.
+    icon: ImageVector? = null,
+    iconColor: Color = MaterialTheme.colorScheme.primary,
     leading: (@Composable () -> Unit)? = null,
     showDivider: Boolean = true,
 ) {
@@ -516,6 +610,22 @@ fun SettingsChoiceRow(
                 .padding(horizontal = SectionDesign.RowHorizontalPadding, vertical = SectionDesign.RowVerticalPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(SectionDesign.SettingsIconTileSize)
+                        .background(monetIconTileColor(iconColor), RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = m3Icon(icon),
+                        contentDescription = null,
+                        tint = monetIconTileContentColor(iconColor),
+                        modifier = Modifier.size(SectionDesign.SettingsIconSize),
+                    )
+                }
+                Spacer(Modifier.width(SectionDesign.SettingsIconGap))
+            }
             if (leading != null) {
                 leading()
                 Spacer(Modifier.width(12.dp))
@@ -687,3 +797,4 @@ fun EditableStepperValue(
         )
     }
 }
+

@@ -39,7 +39,7 @@
     <string name="network_proxies">代理</string>
     <string name="network_proxies_footer">HTTP、HTTPS 或 SOCKS5 代理。密码用 Android Keystore 加密保存。</string>
     <string name="network_add_proxy">添加代理</string>
-    <!-- [GH#258][GH#287] 私有提供商 CA 的应用级信任库 -->
+    <!-- [GH#258][GH#287] 私有服务商 CA 的应用级信任库 -->
     <string name="network_trusted_ca_title">受信证书</string>
     <string name="network_trusted_ca_import">导入 PEM 证书</string>
     <string name="network_trusted_ca_none">尚未导入证书</string>
@@ -49,7 +49,7 @@
     <string name="network_trusted_ca_removed">已移除导入的证书。</string>
     <string name="network_trusted_ca_remove_all">全部移除</string>
     <string name="network_trusted_ca_failed">无法将该文件读取为 PEM/X.509 证书。</string>
-    <string name="network_trusted_ca_footer">用于 HTTPS 端点使用自签名或私有 CA 的提供商。证书只保存在 Minis 内部，并加入本应用的 Android 信任锚；正常的证书链与主机名校验仍然开启。下一次提供商请求即生效——无需重启 Minis。</string>
+    <string name="network_trusted_ca_footer">用于 HTTPS 端点使用自签名或私有 CA 的服务商。证书只保存在 Minis 内部，并加入本应用的 Android 信任锚；正常的证书链与主机名校验仍然开启。下一次服务商请求即生效——无需重启 Minis。</string>
     <string name="network_edit_proxy">编辑代理</string>
     <string name="network_used_by">应用范围</string>
     <string name="network_scope_shell">终端</string>
@@ -80,7 +80,7 @@
     <string name="network_auth_key_footer">在 Tailscale 管理控制台的“设置 &gt; 密钥”中创建 Auth Key。它只用于添加这台设备一次，不会被保存。</string>
     <string name="network_log_in">登录</string>
     <string name="network_provider_route">网络</string>
-    <string name="network_provider_route_footer">此提供商的请求如何连接。请在“设置 &gt; 网络”中设置 Tailscale 和代理。</string>
+    <string name="network_provider_route_footer">此服务商的请求如何连接。请在“设置 &gt; 网络”中设置 Tailscale 和代理。</string>
     <string name="network_restore_direct">一键恢复直连</string>
     <string name="network_restore_direct_footer">立即关闭 Tailscale 和所有代理路由，无需重启：Minis 的所有连接恢复为未设置任何网络选项时的样子。你的设置会保留。</string>
     <string name="network_paused_title">网络设置已关闭</string>

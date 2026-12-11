@@ -1,4 +1,8 @@
 package com.openminis.app.ui.media
+import com.openminis.app.ui.glass.GlassRole
+import com.openminis.app.ui.glass.glassMaterial
+import com.openminis.app.ui.glass.glassSource
+import com.openminis.app.ui.glass.rememberGlassBackdrop
 import com.openminis.app.ui.theme.m3Icon
 
 import android.content.Intent
@@ -449,6 +453,7 @@ private fun FullscreenVideoContent(file: File, onDismiss: () -> Unit) {
 
     val backdropAlpha = (1f - (dragOffsetPx.coerceAtLeast(0f) / dismissThresholdPx) * 0.4f)
         .coerceIn(0.4f, 1f)
+    val mediaBackdrop = rememberGlassBackdrop()
 
     Box(
         modifier = Modifier
@@ -472,6 +477,9 @@ private fun FullscreenVideoContent(file: File, onDismiss: () -> Unit) {
                 )
             },
     ) {
+        // VideoView owns a separate SurfaceView. Only the black matte is a
+        // Compose backdrop; never claim that Haze captures the video pixels.
+        Box(Modifier.matchParentSize().glassSource(mediaBackdrop).background(Color.Black.copy(alpha = backdropAlpha)))
         // Video surface — offset with drag, toggle controls on tap.
         androidx.compose.ui.viewinterop.AndroidView(
             factory = { ctx ->
@@ -521,6 +529,8 @@ private fun FullscreenVideoContent(file: File, onDismiss: () -> Unit) {
                     .windowInsetsPadding(
                         WindowInsets.statusBars.union(WindowInsets.displayCutout),
                     )
+                    .glassMaterial(GlassRole.Strong, RoundedCornerShape(16.dp), mediaBackdrop,
+                        tintColor = Color(0xFF1C1C1E))
                     .padding(horizontal = 12.dp)
                     .padding(top = 12.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -559,7 +569,8 @@ private fun FullscreenVideoContent(file: File, onDismiss: () -> Unit) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .glassMaterial(GlassRole.Strong, RoundedCornerShape(16.dp), mediaBackdrop,
+                        tintColor = Color(0xFF1C1C1E))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

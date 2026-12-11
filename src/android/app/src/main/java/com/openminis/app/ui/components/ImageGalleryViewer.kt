@@ -1,4 +1,10 @@
 package com.openminis.app.ui.components
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import com.openminis.app.ui.glass.GlassRole
+import com.openminis.app.ui.glass.glassMaterial
+import com.openminis.app.ui.glass.glassSource
+import com.openminis.app.ui.glass.rememberGlassBackdrop
 import com.openminis.app.ui.theme.m3Icon
 
 import android.widget.Toast
@@ -149,6 +155,7 @@ fun ImageGalleryViewer(
             }
         }
         var showChrome by remember { mutableStateOf(true) }
+        val imageBackdrop = rememberGlassBackdrop()
 
         Box(
             modifier = Modifier
@@ -160,7 +167,7 @@ fun ImageGalleryViewer(
             // click-to-dismiss when applicable.
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().glassSource(imageBackdrop),
                 // Default behaviour: drag with at least 1 finger pages
                 // unless the page composable consumes the gesture first
                 // (we do that when zoomed, see below).
@@ -182,13 +189,15 @@ fun ImageGalleryViewer(
                     onClick = onDismiss,
                     modifier = Modifier
                         .statusBarsPadding()
-                        .padding(8.dp),
+                        .padding(8.dp)
+                        .glassMaterial(GlassRole.Strong, CircleShape, imageBackdrop,
+                            tintColor = Color(0xFF1C1C1E), border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f))),
                 ) {
                     Icon(
                         m3Icon(Icons.Default.Close),
                         contentDescription = "Close",
                         tint = Color.White,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -217,10 +226,8 @@ fun ImageGalleryViewer(
                             Box(
                                 modifier = Modifier
                                     .padding(bottom = 12.dp)
-                                    .background(
-                                        color = Color.Black.copy(alpha = 0.55f),
-                                        shape = RoundedCornerShape(14.dp),
-                                    )
+                                    .glassMaterial(GlassRole.Strong, RoundedCornerShape(14.dp), imageBackdrop,
+                                        tintColor = Color(0xFF1C1C1E), border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f)))
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                             ) {
                                 Text(
@@ -237,12 +244,8 @@ fun ImageGalleryViewer(
                         val pillShape = RoundedCornerShape(32.dp)
                         Row(
                             modifier = Modifier
-                                .background(color = Color(0xFF3A3A3C), shape = pillShape)
-                                .border(
-                                    width = 1.dp,
-                                    color = Color.White.copy(alpha = 0.15f),
-                                    shape = pillShape,
-                                )
+                                .glassMaterial(GlassRole.Strong, pillShape, imageBackdrop,
+                                    tintColor = Color(0xFF1C1C1E), border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f)))
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(32.dp),
                             verticalAlignment = Alignment.CenterVertically,

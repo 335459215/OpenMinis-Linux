@@ -43,6 +43,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.openminis.app.R
+import com.openminis.app.ui.glass.GlassRole
+import com.openminis.app.ui.glass.glassMaterial
 import com.openminis.app.ui.theme.ChatColors
 import com.openminis.app.ui.theme.m3Icon
 import java.io.ByteArrayInputStream
@@ -160,6 +162,7 @@ internal fun GenUiCard(block: MdBlock.CodeBlock) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .glassMaterial(GlassRole.Clear, overlay = true)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

@@ -107,7 +107,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.LocalTextStyle
@@ -134,6 +134,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.openminis.app.ui.glass.glassMaterial
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -1842,13 +1843,11 @@ fun ChatScreen(
         topBar = {
             MinisCenterTopBar(
                 title = {
+                    // [T-composer-model-row] 顶栏只剩会话名一行；模型行搬去了
+                    // 输入框顶部的 ChatComposerModelRow（效果图 d2-07 的 .c-top）。
                     ChatTopBarTitle(
                         viewModel = viewModel,
                         showChatTitlePill = showChatTitlePill,
-                        providerRepository = providerRepository,
-                        modelPickerInteraction = modelPickerInteraction,
-                        onShowModelPicker = { showModelPicker = true },
-                        onShowThinkingLevelSheet = { showThinkingLevelSheet = true },
                         onEditTitle = {
                             coroutineScope.launch {
                                 editingSession = viewModel.loadSessionEntity()
@@ -1939,9 +1938,20 @@ fun ChatScreen(
                     }
                 },
                 actions = {
-                    // [T-topright-second-row-in-topbar] 两行共享右边缘：第一行快捷图标+
-                    // 发送模式胶囊+三点菜单，第二行清单+子代理。
-                    Column(horizontalAlignment = Alignment.End) {
+                    // [T-topbar-one-row] 曾经是 Column：ChatTopBarActions 内部不包 Row，
+                    // 直接按顺序吐出「权限 / 发送模式 / 更多」三个 IconButton，再加上
+                    // ChatTopRightSecondRow 的清单与团队，一共五个节点被父 Column 一个
+                    // 接一个竖着摞起来 —— 手机上顶栏吃掉 160dp、整屏的两成。效果图
+                    // （d2-07 / d2-08）里它们是一行，顶栏 52px。
+                    //
+                    // [T-topbar-four-icons] 而且只放四个：权限 / 清单 / 团队 / 更多。
+                    // 发送模式也是图标，但它是「这一句怎么发」的一次性选择，跟上面
+                    // 四件事常驻状态不同 —— 效果图里它不在顶栏，在输入框里。这里让它
+                    // 继续留在顶栏（见 ChatTopBarActions 的 ChatSendModeControl），
+                    // 因为下面那条 composer 改动还不能一次到位：把发送模式搬到输入框
+                    // 会撞上 composerContextGlow / Move-to 胶囊的定位。
+                    // 清单与团队通过 middleActions 插进同一行，不再另起一行。
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         ChatTopBarActions(
                             viewModel = viewModel,
                             memoryRepository = memoryRepository,
@@ -1957,8 +1967,8 @@ fun ChatScreen(
                             onOpenTerminal = onOpenTerminal,
                             onBrowseChatFiles = onBrowseChatFiles,
                             onOpenGitPanel = onOpenGitPanel,
+                            middleActions = { ChatTopRightSecondRow(viewModel) },
                         )
-                        ChatTopRightSecondRow(viewModel)
                     }
                 },
                 windowInsets = WindowInsets.statusBars,
@@ -1966,20 +1976,16 @@ fun ChatScreen(
                     containerColor = ChatColors.background.copy(alpha = 0.92f),
                     scrolledContainerColor = ChatColors.background.copy(alpha = 0.92f),
                 ),
-                // [T-android-topbar-shrink] 76dp → 68dp. The earlier
-                // T-topbar-model-row-clip fix bumped 60dp → 76dp to give the
-                // 3-row title (14sp/lh17 + 12sp/lh14 + 11sp/lh13 ≈ 44sp text
-                // + 4dp+2dp+1dp vertical padding ≈ 51dp on mdpi, mid-60s on
-                // xxhdpi) room to breathe — but overshot, leaving visible
-                // dead-space below the model row. This trim pairs with the
-                // outer Column's vertical-padding drop (4dp→2dp above):
-                // budget is now ~44sp text + 2dp+2dp+1dp ≈ 49dp typical,
-                // ~58-62dp at xxhdpi 2.625× rounding. 68dp keeps a 6-10dp
-                // safety margin so the model name still fits at any
-                // user-configured font scale on xhdpi/xxhdpi without
-                // re-clipping (T-topbar-model-row-clip regression check).
-                // Font sizes + lineHeights stay untouched per spec.
-                expandedHeight = 68.dp,
+                // [T-topbar-one-row] 68dp → 52dp，和效果图的 52px 一致。68dp 是为
+                // 四行标题（标题 19 + 分组 14 + provider 13 + 模型 13 = 59sp）留的；
+                // 标题收成两行之后（ChatTopBarSection 的 [T-topbar-two-lines]），
+                // 内容是 19 + 14 ≈ 33sp，加上下内边距在 xxhdpi 上约 42-46dp，
+                // 52dp 留了 6-10dp 余量，不会再触发 T-topbar-model-row-clip。
+                expandedHeight = 52.dp,
+                // [T-topbar-title-starts-left] 左边一个返回箭头、右边四个图标，
+                // 居中排版算出来的标题宽度是负的（实测只剩 48dp，「Minis Ultra」
+                // 显示成「Mi...」）。改左对齐后标题从箭头右边缘起、吃满到图标前。
+                titleAlignment = Alignment.Start,
             )
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -1994,10 +2000,18 @@ fun ChatScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
+                // [T-chat-content-under-topbar] 只吃底栏 inset。顶栏那段不再
+                // 把整个内容区往下推 —— 一推，Haze 采样到的内容层永远在顶栏
+                // 下沿之外，顶栏背后只剩纯 background，玻璃透明度调到多低都
+                // 还是一块色块（效果图 d2-07 恰恰相反：正文从顶栏底下滚过去，
+                // 字还能透出轮廓）。顶栏高度改由 LazyColumn 的 contentPadding
+                // 承担，见下面的 top = topInset。
+                .padding(bottom = padding.calculateBottomPadding())
                 .imePadding()
                 .onGloballyPositioned { chatPaneWidthPx = it.size.width },
         ) {
+            // 顶栏高度在这里取，供消息流的第一行留白用。
+            val topInset = padding.calculateTopPadding()
         Column(
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -3105,7 +3119,11 @@ fun ChatScreen(
                     // breath under the model title bar comes from here.
                     // Bottom padding is the composer-side breathing room.
                     contentPadding = PaddingValues(
-                        top = 8.dp,
+                        // [T-chat-content-under-topbar] 顶栏高度挪到这里：
+                        // 内容层已经从窗口顶端开始（Box 不再吃 top padding），
+                        // 所以首行要自己让出顶栏那一截，否则第一条消息会被
+                        // 顶栏玻璃盖住。
+                        top = topInset + 8.dp,
                         bottom = if (bottomReserve == 0.dp) 12.dp else bottomReserve,
                     ),
                     modifier = Modifier
@@ -3757,13 +3775,12 @@ fun ChatScreen(
             }
             } // ChatMessagesScope
 
-            // T-chat-title-pill-edit: reuse SessionEditSheet from the session
-            // list (same composable, exposed `internal`) so title + category
-            // edits from the in-chat pill are visually + behaviourally
-            // identical to the home-screen long-press flow.
+            // T-chat-title-pill-edit: reuse SessionEditSheet from the session list (same composable,
+            // exposed `internal`) so title + category edits from the in-chat pill match the home flow.
             editingSession?.let { session ->
                 com.openminis.app.ui.sessions.SessionEditSheet(
-                    session = session,
+                    title = session.title,
+                    category = session.category,
                     onDismiss = { editingSession = null },
                     onSave = { newTitle, newCategory ->
                         viewModel.updateTitleAndCategory(newTitle, newCategory)
@@ -3837,16 +3854,7 @@ fun ChatScreen(
                     keyboardController = keyboardController,
                 )
 
-                // Input box: iOS-style floating card — no visible border, separated
-                // from the backdrop by a symmetric soft shadow painted by hand
-                // (Android's Modifier.shadow only casts downward).
-                val inputBgArgb = ChatColors.inputBg.toArgb()
-                val shadowPaint = remember(inputBgArgb) {
-                    android.graphics.Paint().apply {
-                        color = inputBgArgb
-                        isAntiAlias = true
-                    }
-                }
+                // One retained glass background for the composer; input stays sharp.
                 // T185: Move-to-session capsule mirrors iOS
                 // AIChatView.swift:1816 (.overlay(alignment: .topTrailing))
                 // on the input card. We render it as the first child of the
@@ -3955,18 +3963,23 @@ fun ChatScreen(
                         // glow on the card edge once context usage crosses the
                         // activate threshold; inert (no animation) otherwise.
                         .composerContextGlow(showComposerContextGlow, viewModel)
-                        .drawBehind {
-                            val radiusPx = 20.dp.toPx()
-                            val canvas = drawContext.canvas.nativeCanvas
-                            // Pass 1: symmetric ambient halo — small blur, low alpha.
-                            shadowPaint.setShadowLayer(6.dp.toPx(), 0f, 0f, android.graphics.Color.argb(22, 0, 0, 0))
-                            canvas.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, shadowPaint)
-                            // Pass 2: soft downward shadow (spot light).
-                            shadowPaint.setShadowLayer(10.dp.toPx(), 0f, 3.dp.toPx(), android.graphics.Color.argb(24, 0, 0, 0))
-                            canvas.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, shadowPaint)
-                        }
+                        .glassMaterial(
+                            role = com.openminis.app.ui.glass.GlassRole.Clear,
+                            shape = RoundedCornerShape(20.dp),
+                        )
                         .padding(top = if (attachments.isNotEmpty()) 8.dp else 4.dp),
                 ) {
+                    // [T-composer-model-row] 模型行搬到了卡片顶行，对齐效果图
+                    // d2-07 的 `.c-top`：品牌图标 + 模型名 + ⌄ + provider · 分组，
+                    // 右侧接思考档位徽章。它答的是「这句话写给谁」，和输入框在
+                    // 一起才顺；留在顶栏时那一行会被截成「Kilo (Free) · …」。
+                    ChatComposerModelRow(
+                        viewModel = viewModel,
+                        providerRepository = providerRepository,
+                        modelPickerInteraction = modelPickerInteraction,
+                        onShowModelPicker = { showModelPicker = true },
+                        onShowThinkingLevelSheet = { showThinkingLevelSheet = true },
+                    )
                     // T185: Move-to capsule lives INSIDE the composer card,
                     // pinned 8dp from the top-right corner, mirroring iOS
                     // AIChatView.swift:1816 (.overlay(alignment: .topTrailing)
@@ -3992,17 +4005,10 @@ fun ChatScreen(
                                 dismissOnClickOutside = false,
                             ),
                         ) {
-                            androidx.compose.material3.Surface(
+                            com.openminis.app.ui.glass.GlassSurface(
                                 shape = androidx.compose.foundation.shape.CircleShape,
-                                // Mirrors iOS .ultraThinMaterial — solid-
-                                // looking pill against the input bg.
-                                // Without a hairline border the capsule
-                                // washed out into the input card on the
-                                // light theme, which is why it stopped
-                                // reading as a pill.
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                shadowElevation = 0.dp,
-                                tonalElevation = 0.dp,
+                                role = com.openminis.app.ui.glass.GlassRole.Strong,
+                                overlay = true,
                                 border = androidx.compose.foundation.BorderStroke(
                                     0.5.dp,
                                     ChatColors.thumbnailBorder,
@@ -4804,7 +4810,14 @@ fun ChatScreen(
                             // T185: 12dp horizontal lines the +/slash and
                             // mic/send icon-button column up with the
                             // attachment row + textfield + Move-to popup.
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            // [T-composer-tight] vertical 10dp → 2dp. The
+                            // circle buttons are 48dp so they carry their own
+                            // breathing room; stacking 10dp above and below made
+                            // the row 68dp and the whole card ~123dp, against
+                            // the mockup's 34dp row / 88dp card. The user's own
+                            // words for the result were 「很多都是比较大的，然后有很多
+                            // 都是拉长的」.
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         var showLangSheet by remember { mutableStateOf(false) }
@@ -4849,6 +4862,11 @@ fun ChatScreen(
                             },
                             onVoiceLanguage = { showLangSheet = true },
                         )
+                        // [T-topbar-four-icons] 发送模式从顶栏搬到这里：它答的是
+                        // 「这一句要不要排队」，和「+ 附件」「麦克风」同属输入框
+                        // 的一次性动作，不是常驻状态。留在顶栏时它是第五个 48dp
+                        // 按钮，把标题挤到零宽。
+                        ChatSendModeControl()
                         if (showExpandedEditor) {
                             LongTextEditorDialog(
                                 text = inputText,
@@ -5415,20 +5433,8 @@ fun ChatScreen(
 
         }
         // Top gradient fade: messages fade into the Scaffold background.
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(6.dp)
-                .background(
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        colors = listOf(
-                            ChatColors.background,
-                            ChatColors.background.copy(alpha = 0f),
-                        ),
-                    )
-                )
-        )
+        // [T-chat-top-fade-split] The strip itself lives in ChatScreenHelpers.kt.
+        ChatTopFadeStrip(Modifier.align(Alignment.TopCenter))
         }
     }
 
@@ -5461,61 +5467,22 @@ fun ChatScreen(
     // Offload permission dialog
     OffloadPermissionDialog()
 
-    // T279: sandbox file preview is now routed through the NavHost
-    // FILE_PREVIEW destination via onPreviewAttachment (see line ~1103),
-    // matching how user-bubble attachments and "Browse Chat Files" already work.
-    // The old in-place Dialog wrapper here was the source of the gray
-    // status/nav bars — a Compose Dialog creates its own Window that
-    // doesn't inherit MainActivity's enableEdgeToEdge, so the platform
-    // default scrim painted over the bars regardless of what
-    // FilePreviewScreen itself did.
-
-    // Fullscreen image gallery — tapped image link from chat markdown or
-    // composer chip. Pager-backed so multi-image messages support iOS-
-    // style swipe between images. Single-image case is a 1-item list.
-    previewImageGallery?.let { (items, startIdx) ->
-        com.openminis.app.ui.components.ImageGalleryViewer(
-            items = items,
-            startIndex = startIdx,
-            onDismiss = { previewImageGallery = null },
-        )
-    }
-
-    // Fullscreen video player — tapped video link (mp4/mov/m4v/…) from chat
-    // markdown. Reuses the same dialog player as the markdown-rendered
-    // ![](minis://...) syntax so behaviour is consistent regardless of how
-    // the LLM emitted the reference.
-    previewVideoFile?.let { file ->
-        com.openminis.app.ui.media.MinisFullscreenVideoPlayer(
-            file = file,
-            onDismiss = { previewVideoFile = null },
-        )
-    }
-
-    // T-pwa-2: Add-to-Home-Screen sheet, hosted at screen level so it can
-    // outlive the chip that triggered it (the chip Box may scroll out of
-    // composition while the sheet is up).
-    webAppSheetTarget?.let { target ->
-        com.openminis.app.webapp.AddToHomeSheet(
-            source = com.openminis.app.webapp.WebAppSource.ChatAttachment(
-                uri = target.uri,
-                fileName = target.fileName,
-                sessionId = sessionId,
-                sessionTitle = null,
-            ),
-            onDismiss = { webAppSheetTarget = null },
-        )
-    }
+    // T279: sandbox file preview is routed through the NavHost FILE_PREVIEW
+    // destination (see onPreviewAttachment); a Dialog window broke edge-to-edge.
+    // [T-chat-preview-overlays-split] The image gallery / video player /
+    // Add-to-Home-Screen overlays moved to ChatPreviewOverlays.kt (leaf
+    // hosts, pure parameters) when this file crossed the ceiling.
+    ChatPreviewOverlays(
+        previewImageGallery = previewImageGallery,
+        onDismissImageGallery = { previewImageGallery = null },
+        previewVideoFile = previewVideoFile,
+        onDismissVideo = { previewVideoFile = null },
+        webAppSheetTarget = webAppSheetTarget,
+        onDismissWebAppSheet = { webAppSheetTarget = null },
+        sessionId = sessionId,
+    )
     } // CompositionLocalProvider
 }
-
-private data class HistoryEdgeVisible(
-    val olderSentinel: Boolean,
-    val newerSentinel: Boolean,
-    val newestEdge: Boolean,
-    val oldestEdge: Boolean,
-)
-
 // [T-android-split-chat] Message rows, assistant blocks, tool detail, composer
 // widgets, model picker and misc views live in their own Chat*UI / ChatMiscViews
 // files; see the KDoc at each extracted declaration.

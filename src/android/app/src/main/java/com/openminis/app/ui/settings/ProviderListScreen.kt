@@ -1,5 +1,6 @@
 package com.openminis.app.ui.settings
 import com.openminis.app.ui.theme.m3Icon
+import com.openminis.app.ui.theme.IosGreen
 
 import android.net.Uri
 import android.widget.Toast
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -33,7 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -64,9 +66,16 @@ import com.openminis.app.data.repository.computeRowSnapshots
 import com.openminis.app.data.repository.ProviderRefreshMarks
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.data.repository.ProviderTransferStore
-import com.openminis.app.data.repository.missingBuiltInFreeLanes
-import com.openminis.app.data.repository.restoreBuiltInFreeLaneAndRefresh
 import com.openminis.app.data.repository.ModelRefreshResult
+import com.openminis.app.data.repository.BuiltinLaneRetirement
+import com.openminis.app.a2a.channels.A2aAccount
+import com.openminis.app.a2a.channels.A2aChannel
+import com.openminis.app.a2a.channels.A2aChannelChanges
+import com.openminis.app.a2a.channels.A2aChannelRepository
+import com.openminis.app.a2a.channels.A2aChannelSnapshot
+import android.content.Intent
+import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +98,15 @@ fun ProviderListScreen(
     onAddProvider: () -> Unit,
     onProviderClick: (String) -> Unit,
     onVoiceServiceClick: (String) -> Unit,
+    // [T-model-catalog-aggregate] The model side of this page. The provider
+    // list is "what I added"; the model list is "what I can call", merged
+    // across channels. Both entries live here because that is where the user
+    // thinks about providers at all.
+    onModelsClick: () -> Unit,
+    // [T-module-channel-in-provider-detail] A module channel opens in-app as a
+    // nav destination instead of leaving for A2aSettingsActivity, so "my
+    // providers" is the only front door for the rows listed here.
+    onModuleChannelClick: (String) -> Unit,
 ) {
     val config by providerRepository.config.collectAsStateWithLifecycle()
     val credentialRevision by providerRepository.credentialRevision.collectAsStateWithLifecycle()
@@ -97,8 +115,24 @@ fun ProviderListScreen(
     // taps. Clears (and the banner disappears) on the first successful load.
     val configLoadFailed by providerRepository.configLoadFailed.collectAsStateWithLifecycle()
     val configRevision = config.revision
-    val instances = config.instances.toList()
-    val groupedInstances = instances.groupBy { it.providerType }
+    // [T-provider-list-only-added] This screen lists what the user has ADDED,
+    // so the resident bridge row is filtered out here rather than deleted.
+    //
+    // `builtin-agent2api-local` is not a channel the user added: it is the
+    // host the module channels are routed through (see
+    // BuiltinLaneRetirement.RESIDENT_INSTANCE_IDS — the startup purge is explicitly
+    // told to keep it). It still has to EXIST: ModelFacadeRuntime,
+    // ProviderModelSourceAdapter and SubAgentGatewayExt all branch on that id,
+    // and model rows / group membership / agent-loop slots reference it.
+    //
+    // So: keep the entity, hide the row. Doing it at the top means the counts
+    // in the empty state and the export dialog below also describe what the
+    // user actually added.
+    val instances = config.instances
+        .filter { it.id !in BuiltinLaneRetirement.RESIDENT_INSTANCE_IDS }
+        .toList()
+    // [T-provider-list-flat] No longer grouped by provider type — see the list
+    // body below. Ordered by `pinned` there instead.
     val context = LocalContext.current
     val rowSnapshots by produceState<Map<String, ProviderRowSnapshot>>(
         initialValue = providerRepository.cachedRowSnapshots(
@@ -127,6 +161,25 @@ fun ProviderListScreen(
     // are left untouched. (The helper existed but was never called.)
     LaunchedEffect(Unit) {
         providerRepository.triggerBackgroundRefreshIfStale(this)
+    }
+
+    // [T-provider-list-module-marker] Module channels are not ProviderInstance
+    // rows — they live in the a2a store (accounts hold the cookie / token).
+    // `snapshot()` already filters to channels that are DEPLOYED in the bundled
+    // gateway, which is exactly the rule the page states: nothing appears here
+    // until it was actually added and signed in ("登录一半不显示"). Subscribing
+    // to A2aChannelChanges.revision keeps the list honest when a login lands
+    // while this page is on screen; the payload is an in-process counter only.
+    val channelRevision by A2aChannelChanges.revision.collectAsStateWithLifecycle()
+    val moduleSnapshot by produceState<A2aChannelSnapshot>(
+        initialValue = A2aChannelSnapshot(),
+        channelRevision,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                A2aChannelRepository.create(context.applicationContext).snapshot()
+            }.getOrDefault(A2aChannelSnapshot())
+        }
     }
 
     var showMenu by remember { mutableStateOf(false) }
@@ -291,7 +344,12 @@ fun ProviderListScreen(
         title = stringResource(R.string.provider_list_providers),
         onBack = null,
         actions = {
-            IconButton(
+            // [T-sync-hidden-when-empty] The sync button refreshes the model
+            // lists of every enabled provider — with none added there is nothing
+            // to refresh, and `refreshAllModelsForce` returns an empty list, so a
+            // tap produced a toast counting zero of nothing. An icon that can
+            // only report its own uselessness does not belong on an empty page.
+            if (instances.isNotEmpty()) IconButton(
                 onClick = {
                     if (isSyncing) return@IconButton
                     isSyncing = true
@@ -367,9 +425,12 @@ fun ProviderListScreen(
                     color = MaterialTheme.colorScheme.onErrorContainer,
                 )
             }
-            Spacer(Modifier.height(8.dp))
         }
-        if (instances.isEmpty()) {
+        // [T-provider-list-module-marker] The empty state must account for
+        // module channels: a user whose only channels were signed in with an
+        // SMS code / token / cookie has added plenty — telling them "no
+        // providers configured" and hiding their channels below would be a lie.
+        if (instances.isEmpty() && moduleSnapshot.channels.isEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -399,76 +460,110 @@ fun ProviderListScreen(
                 )
             }
         } else {
-            val pinnedInstances = instances.filter { it.pinned }
-            if (pinnedInstances.isNotEmpty()) {
-                SettingsSection(header = stringResource(R.string.provider_list_favorites)) {
-                    pinnedInstances.forEachIndexed { index, instance ->
-                        ProviderSwipeableRow(
-                            instance = instance,
-                            providerRepository = providerRepository,
-                            onProviderClick = onProviderClick,
-                            onRequestDelete = { instanceToDelete = instance },
-                            syncResult = syncMarks[instance.id],
-                            snapshot = rowSnapshots[instance.id] ?: ProviderRowSnapshot(),
-                        )
-                        if (index < pinnedInstances.size - 1) {
-                            val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 38.dp, end = 14.dp)
-                                    .height(0.5.dp)
-                                    .background(divider),
-                            )
+            // [T-provider-list-flat] ONE flat list, no section headings. This
+            // screen used to draw a "Favourites" section plus one section per
+            // ProviderType — the exact "everything opened up at once" shape the
+            // redesign removes: answering "how many channels do I have" meant
+            // reading past four headings, and a heading per protocol made three
+            // unrelated channels look like three kinds of thing.
+            //
+            // `pinned` changes meaning from "belongs in a separate section" to
+            // "leads the list": the star still toggles it and the result is
+            // immediate, with no group header needed. `sortedByDescending` is
+            // stable, so unpinned rows keep their persisted `sortOrder` and
+            // pinned rows keep theirs; a pin outranks a drag, which is what a
+            // pin is for, and the drag is still persisted underneath.
+            val orderedInstances = remember(
+                instances.map { it.id }.toSet(),
+                instances.filter { it.pinned }.map { it.id }.toSet(),
+            ) {
+                instances.sortedByDescending { it.pinned }
+            }
+            // [T-provider-list-module-marker] A module channel is not a
+            // ProviderInstance row, so it has no place in `localOrder` (which
+            // is committed to the repository as the persisted sort). It is
+            // listed ABOVE the provider rows, in the a2a catalog's own order,
+            // and its row is not draggable — see ModuleChannelRow.
+            val moduleChannels = moduleSnapshot.channels
+            val moduleAccounts = moduleSnapshot.accounts
+            if (moduleChannels.isNotEmpty()) {
+                SettingsSection {
+                    moduleChannels.forEachIndexed { index, channel ->
+                        // [T-provider-list-divider-visible] Column, not two loose
+                        // siblings: the ReorderableColumn below lays out one
+                        // child per item, and a divider placed beside the row
+                        // inside `key {}` was measured away — pixel scans of
+                        // the rendered list found pure white between two rows.
+                        // A Column makes the vertical stack explicit.
+                        Column {
+                            key(channel.id) {
+                                ModuleChannelRow(
+                                    channel = channel,
+                                    accounts = moduleAccounts.filter { it.channelId == channel.id },
+                                    onClick = {
+                                        // [T-module-channel-in-provider-detail] In-app
+                                        // now: the same three tabs, reached as a
+                                        // provider detail so back returns here. The
+                                        // Activity is still used by the panel/login
+                                        // deep links.
+                                        onModuleChannelClick(channel.id)
+                                    },
+                                )
+                            }
+                            if (index < moduleChannels.lastIndex) ProviderRowDivider()
                         }
                     }
                 }
             }
-            groupedInstances.forEach { (providerType, typeInstancesRaw) ->
-                val typeInstances = typeInstancesRaw.filter { !it.pinned }
-                if (typeInstances.isEmpty()) return@forEach
-                SettingsSection(header = providerType.displayName) {
-                    // [T-android-provider-reorder] Long-press a row to drag it
-                    // within its provider-type section (mirrors iOS
-                    // ProviderInstancesView's .onMove).
-                    //
-                    // ReorderableColumn — not the LazyColumn variant used by
-                    // ModelGroupsScreen — because this screen renders inside
-                    // SettingsScaffold's verticalScroll Column, and the lazy
-                    // variant needs a LazyListState. Converting the whole screen
-                    // to a LazyColumn would churn the empty state and the Voice
-                    // Services section for no user-visible gain.
-                    //
-                    // `localOrder` holds the live order during the drag so the
-                    // rows follow the finger; it re-syncs whenever the repository
-                    // emits (keyed on the ids) so an external change — an import,
-                    // a delete — is not overwritten by a stale local copy.
-                    var localOrder by remember(typeInstances.map { it.id }) {
-                        mutableStateOf(typeInstances)
-                    }
-                    ReorderableColumn(
-                        list = localOrder,
-                        onSettle = { fromIndex, toIndex ->
-                            localOrder = localOrder.toMutableList().apply {
-                                add(toIndex, removeAt(fromIndex))
-                            }
-                            // Commit only THIS section's ids: reorderInstances
-                            // keeps every unmentioned instance in its existing
-                            // relative position, so other provider-type sections
-                            // are untouched. This is the Android answer to the
-                            // iOS index-mapping bug (246a8a8e) — there is no
-                            // section-local→global index arithmetic to get wrong.
-                            providerRepository.reorderInstances(localOrder.map { it.id })
-                        },
-                    ) { index, instance, isDragging ->
-                        key(instance.id) {
-                            val snapshot = rowSnapshots[instance.id] ?: ProviderRowSnapshot()
-                            // Lift the dragged row above its neighbours so it
-                            // reads as "picked up" (matches ModelGroupsScreen).
-                            val elevation by animateDpAsState(
-                                targetValue = if (isDragging) 4.dp else 0.dp,
-                                label = "provider_drag_elevation",
-                            )
+            // [T-provider-list-module-marker] Guarded on `isNotEmpty` so a user
+            // who only has module channels does not get an empty section slab
+            // under the ones above.
+            if (orderedInstances.isNotEmpty()) SettingsSection {
+                // [T-android-provider-reorder] Long-press a row to drag it
+                // (mirrors iOS ProviderInstancesView's .onMove). ReorderableColumn,
+                // not the LazyColumn variant ModelGroupsScreen uses, because this
+                // screen renders inside SettingsScaffold's verticalScroll Column
+                // and the lazy variant needs a LazyListState — converting the
+                // whole screen would churn the empty state and the Voice Services
+                // section for no user-visible gain.
+                //
+                // `localOrder` holds the live order so rows follow the finger; it
+                // re-syncs whenever the repository emits (keyed on the ids) so an
+                // import or delete is not overwritten by a stale local copy.
+                // [T-provider-list-flat] The drag spans the WHOLE list, so the
+                // committed order is reorderInstances(all ids) — the repository
+                // keeps unmentioned ids in place, and nothing is unmentioned.
+                var localOrder by remember(orderedInstances.map { it.id }) {
+                    mutableStateOf(orderedInstances)
+                }
+                ReorderableColumn(
+                    list = localOrder,
+                    onSettle = { fromIndex, toIndex ->
+                        localOrder = localOrder.toMutableList().apply {
+                            add(toIndex, removeAt(fromIndex))
+                        }
+                        // [T-provider-list-flat] One list, one commit: the
+                        // whole visible order goes to the repository.
+                        // reorderInstances() keeps any id it was not told
+                        // about in its existing relative position, so nothing
+                        // outside the list is disturbed.
+                        providerRepository.reorderInstances(localOrder.map { it.id })
+                    },
+                ) { index, instance, isDragging ->
+                    key(instance.id) {
+                        val snapshot = rowSnapshots[instance.id] ?: ProviderRowSnapshot()
+                        // Lift the dragged row above its neighbours so it
+                        // reads as "picked up" (matches ModelGroupsScreen).
+                        val elevation by animateDpAsState(
+                            targetValue = if (isDragging) 4.dp else 0.dp,
+                            label = "provider_drag_elevation",
+                        )
+                        // [T-provider-list-divider-visible] The divider has to
+                        // live in a Column with the row, and the drag Surface
+                        // must wrap only the row: a transparent Surface around
+                        // both put the 0.5dp Box on its own layer, where it
+                        // rounded away to nothing.
+                        Column {
                             Surface(
                                 shadowElevation = elevation,
                                 color = Color.Transparent,
@@ -519,16 +614,7 @@ fun ProviderListScreen(
                                     )
                                 }
                             }
-                            if (index < localOrder.size - 1) {
-                                val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 38.dp, end = 14.dp)
-                                        .height(0.5.dp)
-                                        .background(divider),
-                                )
-                            }
+                            if (index < localOrder.size - 1) ProviderRowDivider()
                         }
                     }
                 }
@@ -550,30 +636,22 @@ fun ProviderListScreen(
                 },
             ) {
                 shadows.forEachIndexed { index, shadow ->
-                    ShadowVoiceRow(
-                        shadow = shadow,
-                        onClick = { onVoiceServiceClick(shadow.instanceId) },
-                    )
-                    if (index < shadows.size - 1) {
-                        val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 38.dp, end = 14.dp)
-                                .height(0.5.dp)
-                                .background(divider),
+                    Column {
+                        ShadowVoiceRow(
+                            shadow = shadow,
+                            onClick = { onVoiceServiceClick(shadow.instanceId) },
                         )
+                        if (index < shadows.size - 1) ProviderRowDivider()
                     }
                 }
             }
         }
-        // Built-in free lane recovery: one row per lane this device has no
-        // instance for, whether an upgrade removed it or the user deleted it.
-        FreeLaneRestoreRow(
-            missing = providerRepository.missingBuiltInFreeLanes(),
-            onRestore = { providerRepository.restoreBuiltInFreeLaneAndRefresh(it) },
-        )
-        Spacer(Modifier.height(80.dp))
+        // [T-model-catalog-aggregate] The model list hangs off this page, not
+        // off Settings: "which models can I call" is a question about the
+        // channels the user just added, and a separate settings row would make
+        // it look like an unrelated feature.
+        CatalogEntryRow(providerRepository, onModelsClick)
+
     }
 
     if (showMenu) {
@@ -659,20 +737,12 @@ fun ProviderListScreen(
             },
         )
     }
-
-    // [T-android-swipe-row-actions] Same dialog copy and same repository call as
-    // ProviderDetailScreen's "Delete Provider" button, so swipe-delete and
-    // detail-delete cannot drift apart.
+    // [T-android-swipe-row-actions] Swipe-delete confirms with the same dialog
+    // and the same repository call as the detail page's delete button.
     instanceToDelete?.let { target ->
-        MinisAlertDialog(
-            onDismissRequest = { instanceToDelete = null },
-            title = stringResource(R.string.provider_detail_delete_provider),
-            text = stringResource(
-                R.string.provider_detail_delete_provider_confirm,
-                target.label,
-            ),
-            confirmText = stringResource(R.string.common_delete),
-            isDestructive = true,
+        ProviderDeleteDialog(
+            target = target,
+            onDismiss = { instanceToDelete = null },
             onConfirm = {
                 providerRepository.removeInstance(target.id)
                 AppLogger.info(
@@ -685,106 +755,3 @@ fun ProviderListScreen(
     }
 }
 
-@Composable
-private fun ProviderSwipeableRow(
-    instance: ProviderInstance,
-    providerRepository: ProviderRepository,
-    onProviderClick: (String) -> Unit,
-    onRequestDelete: () -> Unit,
-    syncResult: ModelRefreshResult? = null,
-    snapshot: ProviderRowSnapshot = ProviderRowSnapshot(),
-) {
-    // Provider rows used to perform model-store, key-store and OAuth reads
-    // synchronously during composition. With several instances that made
-    // entering Settings block the main thread before the first frame. Keep a
-    // small row snapshot and populate it off-main; the row can render its
-    // neutral state while the snapshot is being prepared.
-    SwipeRowActions(
-        actions = listOf(
-            SwipeRowAction(
-                label = stringResource(R.string.common_edit),
-                icon = Icons.Filled.Edit,
-                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                onClick = { onProviderClick(instance.id) },
-            ),
-            SwipeRowAction(
-                label = stringResource(R.string.common_delete),
-                icon = Icons.Filled.Delete,
-                containerColor = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                onClick = onRequestDelete,
-            ),
-        ),
-    ) {
-        ProviderInstanceRow(
-            instance = instance,
-            modelCount = snapshot.modelCount,
-            apiKey = snapshot.apiKey,
-            isConfigured = snapshot.isConfigured,
-            needsReauth = snapshot.needsReauth,
-            isLoading = !snapshot.loaded,
-            pinned = instance.pinned,
-            onTogglePinned = {
-                providerRepository.setInstancePinned(instance.id, !instance.pinned)
-            },
-            onClick = { onProviderClick(instance.id) },
-            syncResult = syncResult,
-        )
-    }
-}
-
-/** One shadow Voice Service row: name + ASR/TTS model counts. */
-@Composable
-private fun ShadowVoiceRow(
-    shadow: ProviderRepository.ShadowVoiceProvider,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = m3Icon(Icons.Outlined.GraphicEq),
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = shadow.displayName,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            val parts = buildList {
-                if (shadow.inputModels.isNotEmpty()) {
-                    add(stringResource(R.string.voice_services_stt_count, shadow.inputModels.size))
-                }
-                if (shadow.outputModels.isNotEmpty()) {
-                    add(stringResource(R.string.voice_services_tts_count, shadow.outputModels.size))
-                }
-            }
-            if (parts.isNotEmpty()) {
-                Text(
-                    text = parts.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Icon(
-            imageVector = m3Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}

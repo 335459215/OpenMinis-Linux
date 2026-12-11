@@ -309,7 +309,7 @@ class XunfeiVoiceProvider(
      * another API's shape never worked.) A session takes at most 60 s, so
      * longer clips run as several sessions whose text is joined.
      */
-    override suspend fun transcribe(request: VoiceInputRequest): VoiceInputResponse {
+    override suspend fun transcribe(request: VoiceInputRequest): VoiceInputResponse = com.openminis.app.routing.runVoiceOperation(this, request.model ?: defaultVoiceInputModel()) {
         val pcm = CloudAsrProtocols.pcm16kMono(request.audioData)
             ?: throw VoiceProviderException.Parse("iFlytek dictation needs WAV (PCM) audio")
         val language = CloudAsrProtocols.xunfeiLanguage(request.language)
@@ -317,7 +317,7 @@ class XunfeiVoiceProvider(
         for (segment in CloudAsrProtocols.xunfeiSegments(pcm)) {
             text.append(dictate(CloudAsrProtocols.xunfeiFrames(segment, appId, language)))
         }
-        return VoiceInputResponse(
+        VoiceInputResponse(
             text = text.toString(),
             language = request.language,
             durationSeconds = pcm.size / (2.0 * CloudAsrProtocols.PCM_RATE),
@@ -385,7 +385,7 @@ class XunfeiVoiceProvider(
      * base64 PCM frames, signed with the same HMAC scheme as ASR. Collect all
      * frames and wrap the 16k PCM in a WAV header.
      */
-    override suspend fun synthesize(request: VoiceOutputRequest): ByteArray {
+    override suspend fun synthesize(request: VoiceOutputRequest): ByteArray = com.openminis.app.routing.runVoiceOperation(this, request.model ?: defaultVoiceOutputModel()) {
         val signedUrl = buildSignedURL(host = "tts-api.xfyun.cn", path = "/v2/tts", date = Date())
             .replaceFirst("https://", "wss://")
         val voice = request.voice?.takeIf { it.isNotEmpty() } ?: DEFAULT_TTS_VOICE
@@ -403,7 +403,7 @@ class XunfeiVoiceProvider(
             .put("data", JSONObject().put("status", 2).put("text", textB64))
             .toString()
 
-        return suspendCancellableCoroutine { cont ->
+        suspendCancellableCoroutine { cont ->
             val pcm = ByteArrayOutputStream()
             val wsRequest = Request.Builder().url(signedUrl).build()
             val socket = httpClient.newWebSocket(

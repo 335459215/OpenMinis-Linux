@@ -10,6 +10,7 @@ import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.LLMProvider
 import com.openminis.app.provider.PromptCacheWarmRates
 import com.openminis.app.provider.SamplingIdentity
+import com.openminis.app.routing.ModelDispatchTestHook
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -47,6 +48,7 @@ class PromptCacheWarmCoordinatorTest {
 
     @After
     fun tearDown() {
+        ModelDispatchTestHook.resolver = null
         PromptCacheWarmCoordinator.resetForTest()
     }
 
@@ -105,6 +107,9 @@ class PromptCacheWarmCoordinatorTest {
         thinkingLevel: ThinkingLevel,
         providerFamilyRaw: String,
     ) {
+        // Isolate the fake provider from the production facade registry while
+        // keeping its SamplingIdentity binding for TTL-family bookkeeping.
+        ModelDispatchTestHook.resolver = { null }
         SamplingIdentity.bind(stub, "inst-warm", providerFamilyRaw)
         PromptCacheWarmCoordinator.onStreamTurnSucceeded(
             provider = stub,

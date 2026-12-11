@@ -124,7 +124,6 @@ fun ShadowVoiceDetailScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 30.dp, vertical = 8.dp),
         )
-        Spacer(Modifier.height(40.dp))
     }
 
     quickTestEntry?.let { entry ->

@@ -33,7 +33,8 @@
     "ui->data.db rule via bare data.db FQNs (ChatScreen, ChatViewModel*,",
     "SessionList*, ScheduledTasksViewModel) and composition roots MainActivity/",
     "MinisApp (UI wiring by design). Counts above are the current ceiling; code",
-    "migration is a later batch — the ceiling never rises."
+    "migration is a later batch — the ceiling never rises.",
+    "Presentation classification: A2A Login/Panel/Settings Activities, WebAppActivity, AddToHomeSheet and ShareReceiverActivity are explicit UI entry points, matching ui/, automation/ui/, quick/ and cards/. This does not exempt their feature packages or raise any debt ceiling."
   ],
   "newFileMaxLines": 800,
   "forbiddenPatterns": [
@@ -58,9 +59,9 @@
       "reason": "data/sandbox/provider/browser are headless layers — UI types stay in ui/"
     },
     {
-      "fromPath": "^(?!.*com/openminis/app/(ui|automation/ui|quick|cards)/)",
+      "fromPath": "^(?!.*com/openminis/app/(ui|automation/ui|quick|cards)/)(?!.*com/openminis/app/(a2a/A2a(Login|Panel|Settings)Activity|webapp/(AddToHomeSheet|WebAppActivity)|share/ShareReceiverActivity)\\.kt$)",
       "ban": "import com.openminis.app.ui.",
-      "reason": "com.openminis.app.ui is the UI layer — non-UI sources (deeplink, config, i18n, webapp, agent, tools, ...) must not import it. automation/ui/, quick/ and cards/ are feature-owned UI subpackages (Compose screens/activities/renderers next to their engine); they import ui components by design, like ui/ itself."
+      "reason": "UI imports belong to presentation sources. The named A2A Activities, WebAppActivity, AddToHomeSheet and ShareReceiverActivity are Android/Compose presentation entry points; their service, repository and transport siblings remain headless and banned."
     },
     {
       "fromPath": "com/openminis/app/ui/",
@@ -102,30 +103,28 @@
     "src/android/app/src/main/java/com/openminis/app/ui/settings/StorageManagementScreen.kt": 2,
     "src/android/app/src/main/java/com/openminis/app/ui/settings/UsageStatsScreen.kt": 2,
     "src/android/app/src/main/java/com/openminis/app/ui/settings/UsageTimeSeries.kt": 1,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/backup/BackupViewModel.kt": 1,
-    "src/android/app/src/main/java/com/openminis/app/webapp/AddToHomeSheet.kt": 2,
-    "src/android/app/src/main/java/com/openminis/app/webapp/WebAppActivity.kt": 2
+    "src/android/app/src/main/java/com/openminis/app/ui/settings/backup/BackupViewModel.kt": 1
   },
   "watchedRoots": [
     "src/android/app/src/main/java"
   ],
   "baseline": {
-    "src/android/app/src/main/java/com/openminis/app/agent/PersonaPromptLibrary.kt": 834,
+    "src/android/app/src/main/java/com/openminis/app/agent/PersonaPromptLibrary.kt": 822,
     "src/android/app/src/main/java/com/openminis/app/backup/BackupExporter.kt": 812,
     "src/android/app/src/main/java/com/openminis/app/backup/BackupImporter.kt": 1150,
-    "src/android/app/src/main/java/com/openminis/app/browser/BrowserTabPool.kt": 1388,
+    "src/android/app/src/main/java/com/openminis/app/browser/BrowserTabPool.kt": 1387,
     "src/android/app/src/main/java/com/openminis/app/browser/BrowserUseManager.kt": 1836,
     "src/android/app/src/main/java/com/openminis/app/config/ConfigBridge.kt": 926,
     "src/android/app/src/main/java/com/openminis/app/config/ConfigBuiltins.kt": 1218,
     "src/android/app/src/main/java/com/openminis/app/data/repository/ChatRepository.kt": 1383,
-    "src/android/app/src/main/java/com/openminis/app/data/repository/ProviderRepository.kt": 1532,
+    "src/android/app/src/main/java/com/openminis/app/data/repository/ProviderRepository.kt": 1529,
     "src/android/app/src/main/java/com/openminis/app/data/repository/SkillRepository.kt": 2321,
     "src/android/app/src/main/java/com/openminis/app/debug/DebugMethodRegistry.kt": 878,
     "src/android/app/src/main/java/com/openminis/app/debug/DebugRPCHandler.kt": 1423,
-    "src/android/app/src/main/java/com/openminis/app/provider/anthropic/AnthropicProvider.kt": 1267,
-    "src/android/app/src/main/java/com/openminis/app/provider/openai/OpenAIProvider.kt": 1684,
-    "src/android/app/src/main/java/com/openminis/app/provider/openai/OpenAIRawStream.kt": 1132,
-    "src/android/app/src/main/java/com/openminis/app/provider/openai/OpenAIRequestBodies.kt": 1087,
+    "src/android/app/src/main/java/com/openminis/app/provider/anthropic/AnthropicProvider.kt": 1261,
+    "src/android/app/src/main/java/com/openminis/app/provider/openai/OpenAIProvider.kt": 1675,
+    "src/android/app/src/main/java/com/openminis/app/provider/openai/OpenAIRawStream.kt": 1118,
+    "src/android/app/src/main/java/com/openminis/app/provider/openai/OpenAIRequestBodies.kt": 1081,
     "src/android/app/src/main/java/com/openminis/app/provider/voice/VoiceProviderVendors.kt": 998,
     "src/android/app/src/main/java/com/openminis/app/sandbox/PRootKernel.kt": 1003,
     "src/android/app/src/main/java/com/openminis/app/sandbox/RootfsManager.kt": 1715,
@@ -137,14 +136,12 @@
     "src/android/app/src/main/java/com/openminis/app/service/ToolOverlayController.kt": 1003,
     "src/android/app/src/main/java/com/openminis/app/speech/SystemSpeechRecognitionEngine.kt": 1098,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatFlatItems.kt": 1106,
-    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatModelPickerSheet.kt": 857,
-    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatScreen.kt": 5521,
+    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatScreen.kt": 5488,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatToolDetailUI.kt": 1469,
-    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatViewModel.kt": 4769,
-    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatViewModelAgentLoopExt.kt": 1916,
-    "src/android/app/src/main/java/com/openminis/app/ui/chat/MinisTextKitGesture.kt": 1668,
+    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatViewModel.kt": 4765,
+    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatViewModelAgentLoopExt.kt": 1906,
+    "src/android/app/src/main/java/com/openminis/app/ui/chat/MinisTextKitGesture.kt": 1663,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/MinisTextKitSelection.kt": 1244,
-    "src/android/app/src/main/java/com/openminis/app/ui/chat/SessionMemorySheet.kt": 836,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/StreamingMarkdownText.kt": 1398,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/voice/InlineVoiceInputPanel.kt": 912,
     "src/android/app/src/main/java/com/openminis/app/ui/markdown/MarkdownText.kt": 831,
@@ -152,15 +149,12 @@
     "src/android/app/src/main/java/com/openminis/app/ui/navigation/ChatSplitScaffold.kt": 955,
     "src/android/app/src/main/java/com/openminis/app/ui/sandbox/FilePreviewScreen.kt": 1250,
     "src/android/app/src/main/java/com/openminis/app/ui/sandbox/MirrorSettingsScreen.kt": 862,
-    "src/android/app/src/main/java/com/openminis/app/ui/sessions/SessionListScreen.kt": 3034,
-    "src/android/app/src/main/java/com/openminis/app/ui/sessions/SessionListViewModel.kt": 1112,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/AddProviderScreen.kt": 873,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/AppearanceScreen.kt": 834,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/MCPIntegrationsScreen.kt": 1093,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/ModelGroupsScreen.kt": 975,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/ProviderDetailScreen.kt": 851,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/SkillsManagementScreen.kt": 1121,
-    "src/android/app/src/main/java/com/openminis/app/ui/settings/SoulSettingsScreen.kt": 866,
+    "src/android/app/src/main/java/com/openminis/app/ui/sessions/SessionListScreen.kt": 2737,
+    "src/android/app/src/main/java/com/openminis/app/ui/sessions/SessionListViewModel.kt": 1110,
+    "src/android/app/src/main/java/com/openminis/app/ui/settings/MCPIntegrationsScreen.kt": 1092,
+    "src/android/app/src/main/java/com/openminis/app/ui/settings/ModelGroupsScreen.kt": 964,
+    "src/android/app/src/main/java/com/openminis/app/ui/settings/ProviderDetailScreen.kt": 836,
+    "src/android/app/src/main/java/com/openminis/app/ui/settings/SkillsManagementScreen.kt": 1119,
     "src/android/app/src/main/java/com/openminis/app/ui/settings/backup/BackupAndRestoreScreen.kt": 1791,
     "src/android/app/src/main/java/com/openminis/app/ui/settings/backup/BackupViewModel.kt": 1040
   }

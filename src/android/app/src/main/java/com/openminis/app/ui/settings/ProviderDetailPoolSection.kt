@@ -47,8 +47,13 @@ private const val TAG = "ProviderDetailPool"
  * first slot promotes the survivor to primary; removing a backup drops it
  * permanently, hence the confirm dialog.
  *
+ * [T-credential-pool-one-section] The primary key editor rides INSIDE this
+ * section via [primarySlot]. It used to be a second section above, which
+ * printed the same secret twice and gave two different edit paths to one
+ * value; slot 0 and the "API key" field are the same stored string.
+ *
  * Kept out of ProviderDetailScreen.kt on purpose: that file sits at its
- * architecture baseline ceiling (1199) and the ratchet never rises.
+ * architecture baseline ceiling (851) and the ratchet never rises.
  */
 @Composable
 internal fun AccountPoolSection(
@@ -56,6 +61,7 @@ internal fun AccountPoolSection(
     storedKey: String,
     providerRepository: ProviderRepository,
     onStoredKeyChanged: (String) -> Unit,
+    primarySlot: (@Composable () -> Unit)? = null,
 ) {
     val configStore = providerRepository.configStore
     var poolKeys by remember(instance.id) { mutableStateOf(configStore.poolKeys(instance.id)) }
@@ -78,6 +84,14 @@ internal fun AccountPoolSection(
         footer = stringResource(R.string.provider_detail_pool_footer),
     ) {
         SettingsCardBlock {
+            if (primarySlot != null) {
+                primarySlot()
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 10.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                )
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SectionTextField(
                     value = poolInput,

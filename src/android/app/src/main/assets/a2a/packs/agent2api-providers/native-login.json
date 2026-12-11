@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 1,
+  "sourceRepository": "ProvidersPlugin/Agent2Providers",
+  "sourceCommit": "6a1c36c0a092630c031102bc3ed0ef0611c6c3d8",
+  "ownership": "Official account login, verification, normalization, fingerprints, renewal, and actions remain in this module. These are Android host hooks; no upstream requests are implemented in Minis.",
+  "channels": {
+    "workbuddy": {
+      "sourcePath": "crates/providers/src/providers/workbuddy/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "tencent.com",
+          "qq.com",
+          "wechat.com",
+          "weixin.qq.com",
+          "tenpay.com",
+          "codebuddy.cn",
+          "workbuddy.cn",
+          "codebuddy.ai",
+          "workbuddy.ai"
+        ]
+      }
+    },
+    "workbuddy-intl": {
+      "sourcePath": "crates/providers/src/providers/workbuddy/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "tencent.com",
+          "qq.com",
+          "wechat.com",
+          "weixin.qq.com",
+          "tenpay.com",
+          "codebuddy.cn",
+          "workbuddy.cn",
+          "codebuddy.ai",
+          "workbuddy.ai"
+        ]
+      }
+    },
+    "raccoon": {
+      "sourcePath": "crates/providers/src/providers/raccoon/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "xiaohuanxiong.com",
+          "sensetime.com",
+          "aliyun.com",
+          "aliyuncs.com",
+          "alicdn.com",
+          "qq.com",
+          "baidu.com"
+        ],
+        "callbackScheme": "office-raccoon"
+      }
+    },
+    "catpaw": {
+      "sourcePath": "crates/providers/src/providers/catpaw/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "meituan.com",
+          "sankuai.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "qoder": {
+      "sourcePath": "crates/providers/src/providers/qoder/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "qoder.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "qoder-intl": {
+      "sourcePath": "crates/providers/src/providers/qoder/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "qoder.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "zcode": {
+      "sourcePath": "crates/providers/src/providers/zcode/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "z.ai"
+        ]
+      }
+    },
+    "zcode-intl": {
+      "sourcePath": "crates/providers/src/providers/zcode/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "z.ai"
+        ]
+      }
+    },
+    "codearts": {
+      "sourcePath": "crates/providers/src/providers/codearts/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "huaweicloud.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "officeace": {
+      "sourcePath": "crates/providers/src/providers/officeace/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "huaweicloud.com"
+        ]
+      }
+    },
+    "trae": {
+      "sourcePath": "crates/providers/src/providers/trae/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "trae.cn"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "autoclaw-intl": {
+      "sourcePath": "crates/providers/src/providers/autoclaw/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "autoglm.ai",
+          "z.ai"
+        ]
+      }
+    },
+    "accio": {
+      "sourcePath": "crates/providers/src/providers/accio/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "accio.com",
+          "accio-ai.com",
+          "alibaba.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "accio-cn": {
+      "sourcePath": "crates/providers/src/providers/accio/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "accio.com",
+          "accio-ai.com",
+          "alibaba.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "orcaterm": {
+      "sourcePath": "crates/providers/src/providers/orcaterm/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "orcaterm.com",
+          "weixin.qq.com"
+        ],
+        "callbackScheme": "orcaterm"
+      }
+    },
+    "atomcode": {
+      "sourcePath": "crates/providers/src/providers/atomcode/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "atomgit.com"
+        ]
+      }
+    },
+    "lobsterai": {
+      "sourcePath": "crates/providers/src/providers/lobsterai/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "youdao.com",
+          "163.com",
+          "126.com",
+          "weixin.qq.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "cline-free": {
+      "sourcePath": "crates/providers/src/providers/cline/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "authkit.cline.bot",
+          "api.workos.com"
+        ]
+      }
+    },
+    "cline-pass": {
+      "sourcePath": "crates/providers/src/providers/cline/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "authkit.cline.bot",
+          "api.workos.com"
+        ]
+      }
+    },
+    "kiro": {
+      "sourcePath": "crates/providers/src/providers/kiro/mod.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "kiro.dev",
+          "awsapps.com",
+          "amazon.com",
+          "amazonaws.com"
+        ]
+      }
+    },
+    "antigravity": {
+      "sourcePath": "crates/providers/src/providers/antigravity/adapter.rs;login.rs",
+      "official": {
+        "allowedHosts": [
+          "accounts.google.com",
+          "google.com"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "astudio": {
+      "sourcePath": "crates/providers/src/providers/astudio/login.rs;login_page.rs",
+      "official": {
+        "allowedHosts": [
+          "127.0.0.1",
+          "xfyun.cn"
+        ],
+        "allowLoopback": true,
+        "methodIndex": 1
+      }
+    },
+    "autoclaw": {
+      "sourcePath": "crates/providers/src/providers/autoclaw/login.rs",
+      "sms": {
+        "path": "/api/session/login/sms",
+        "ticketKey": "deviceId",
+        "fields": {
+          "provider": "autoclaw"
+        },
+        "phonePattern": "1[3-9][0-9]{9}",
+        "codePattern": "[0-9]{6}"
+      }
+    },
+    "loomy": {
+      "sourcePath": "crates/providers/src/providers/loomy/login.rs",
+      "sms": {
+        "path": "/api/session/login/loomy/sms",
+        "ticketKey": "msgid",
+        "phonePattern": "1[3-9][0-9]{9}",
+        "codePattern": "[0-9]{6}"
+      }
+    },
+    "kuku": {
+      "sourcePath": "crates/providers/src/providers/kuku/login.rs",
+      "official": {
+        "allowedHosts": [
+          "kuku.baidu.com",
+          "passport.baidu.com",
+          "wappass.baidu.com",
+          "baidu.com"
+        ],
+        "capture": {
+          "domains": [
+            "baidu.com"
+          ],
+          "requiredAnyCookieNames": [
+            "BDUSS"
+          ],
+          "excludedCookieNames": [
+            "gfprotpl",
+            "HMACCOUNT"
+          ],
+          "excludedCookiePrefixes": [
+            "Hm_"
+          ],
+          "encoding": "COOKIE_HEADER"
+        }
+      }
+    },
+    "doubaowork": {
+      "sourcePath": "crates/providers/src/providers/doubaowork/login.rs",
+      "official": {
+        "allowedHosts": [
+          "doubao.com",
+          "feishu.cn",
+          "larksuite.com"
+        ],
+        "capture": {
+          "domains": [
+            "doubao.com"
+          ],
+          "requiredAnyCookieNames": [
+            "sessionid",
+            "sessionid_ss"
+          ],
+          "encoding": "COOKIE_JAR_JSON"
+        }
+      }
+    },
+    "monkeycode": {
+      "sourcePath": "crates/providers/src/providers/monkeycode/web_login.rs",
+      "official": {
+        "allowedHosts": [
+          "monkeycode-ai.com",
+          "baizhi.cloud",
+          "accounts.google.com",
+          "github.com"
+        ],
+        "capture": {
+          "domains": [
+            "monkeycode-ai.com"
+          ],
+          "requiredAnyCookieNames": [
+            "monkeycode_ai_session"
+          ],
+          "cookieNames": [
+            "monkeycode_ai_session"
+          ],
+          "encoding": "FIELDS_JSON",
+          "cookieFields": {
+            "session": "monkeycode_ai_session"
+          }
+        }
+      }
+    },
+    "monkeycode-intl": {
+      "sourcePath": "crates/providers/src/providers/monkeycode/web_login.rs",
+      "official": {
+        "allowedHosts": [
+          "monkeycode-ai.net",
+          "baizhi.cloud",
+          "accounts.google.com",
+          "github.com"
+        ],
+        "capture": {
+          "domains": [
+            "monkeycode-ai.net"
+          ],
+          "requiredAnyCookieNames": [
+            "monkeycode_ai_session"
+          ],
+          "cookieNames": [
+            "monkeycode_ai_session"
+          ],
+          "encoding": "FIELDS_JSON",
+          "cookieFields": {
+            "session": "monkeycode_ai_session"
+          }
+        }
+      }
+    },
+    "qwenwork": {
+      "sourceRepository": "335459215/Agent2API",
+      "sourceCommit": "a013366e4b700f85b43e31ca24ee4f4131e6d69c",
+      "sourcePath": "desktop-tauri/src-tauri/src/login.rs::allowed_hosts/千问办公loopback说明",
+      "official": {
+        "allowedHosts": [
+          "qwenwork.cn"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "qwenwork-intl": {
+      "sourceRepository": "335459215/Agent2API",
+      "sourceCommit": "a013366e4b700f85b43e31ca24ee4f4131e6d69c",
+      "sourcePath": "desktop-tauri/src-tauri/src/login.rs::allowed_hosts/千问办公loopback说明",
+      "official": {
+        "allowedHosts": [
+          "qwenwork.ai"
+        ],
+        "allowLoopback": true
+      }
+    },
+    "commandcode": {
+      "sourcePath": "crates/providers/src/providers/commandcode/mod.rs::meta;credentials.rs::token_of",
+      "credentialFallbackAllowed": true,
+      "manual": {
+        "label": "API Key",
+        "prompts": [
+          {
+            "key": "apiKey",
+            "label": "API Key",
+            "secret": true,
+            "placeholder": "user_…"
+          }
+        ]
+      }
+    }
+  }
+}

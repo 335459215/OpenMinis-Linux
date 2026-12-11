@@ -8,9 +8,9 @@ Why this exists (measured, not guessed):
     161c1b7 (main)  108,175,488 B   missing 90 files / 54.8 MB
     13226f7 / 9572caa / 6af6ff5    108,175,488 B   same defect
 
-The upstream mirror branch (`main`) does not carry the closed-source payloads
-(`liba2a_*.so`, `assets/a2a/a2a-ui.zip`, the kotlin-memory jars), so every APK
-built from it silently shipped without the Agent2API gateway, the panel UI and
+The upstream mirror branch (`main`) does not carry the packaged native payloads
+(`liba2a_*.so`, the kotlin-memory jars), so every APK
+built from it silently shipped without the Agent2API runtime and
 the in-guest memory engine. Nothing failed; the artifact simply weighed 40 MB
 less and those features were dead on arrival.
 
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import sys
 import zipfile
@@ -36,15 +37,19 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 APP = REPO / "src" / "android" / "app" / "src" / "main"
+NATIVE_LOCK = json.loads((REPO / "native/agent2api/upstream.lock.json").read_text(encoding="utf-8"))
 
 # Files whose absence means the APK is crippled. Sizes are the exact tracked
 # sizes as of c63cfcb — a wild size swing means the asset was replaced by a
 # stub, which is worse than missing because it looks fine.
 PRIVATE_ASSETS = [
-    ("jniLibs/arm64-v8a/liba2a_server.so", 16_433_232, "lib/arm64-v8a/liba2a_server.so"),
+    ("jniLibs/arm64-v8a/liba2a_server.so", NATIVE_LOCK["binary_bytes"], "lib/arm64-v8a/liba2a_server.so"),
     ("jniLibs/arm64-v8a/liba2a_providers.so", 11_040_808, "lib/arm64-v8a/liba2a_providers.so"),
-    ("jniLibs/arm64-v8a/liba2a_web_providers.so", 3_192_888, "lib/arm64-v8a/liba2a_web_providers.so"),
-    ("assets/a2a/a2a-ui.zip", 5_859_970, "assets/a2a/a2a-ui.zip"),
+    (
+        "jniLibs/arm64-v8a/liba2a_web_providers.so",
+        NATIVE_LOCK["web_providers"]["binary_bytes"],
+        "lib/arm64-v8a/liba2a_web_providers.so",
+    ),
     (
         "assets/default_mount/usr/local/share/minis-extra/kotlin-memory/sqlite-jdbc.jar",
         14_342_332,
@@ -60,7 +65,9 @@ PRIVATE_ASSETS = [
 # Complete builds measured so far. 147,940,417 B on every dev build; the
 # 108,175,488 B class is the crippled one. 140 MiB leaves room for real growth
 # while still catching a 40 MB hole.
-SIZE_FLOOR = 140 * 1024 * 1024
+# Native channel pages replace the retired 5,859,970-byte zipped web panel.
+# Required native libraries and memory jars remain independently checked.
+SIZE_FLOOR = 140 * 1024 * 1024 - 5_859_970
 EXPECTED_BRANCH = "dev"
 
 failures: list[str] = []

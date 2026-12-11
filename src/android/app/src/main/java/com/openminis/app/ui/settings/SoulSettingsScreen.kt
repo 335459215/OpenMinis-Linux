@@ -20,20 +20,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MenuAnchorType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -430,6 +423,13 @@ fun SoulSettingsScreen(
             }
         }
 
+        // [T-persona-can-be-empty] When "no persona" is selected there is no file
+        // to open and no body to edit, so the file row is dropped entirely and
+        // the dropdown alone states the choice. Falling back to builtinEntry()
+        // would have shown "SOUL.md" and opened the default persona's editor
+        // while the prompt itself injected nothing — the row and the behaviour
+        // would disagree on the same screen.
+        val noPersonaSelected = promptIndex.selectedId == PersonaPromptLogic.NONE_ID
         val selectedPrompt = promptIndex.prompts.find { it.id == promptIndex.selectedId }
             ?: PersonaPromptLogic.builtinEntry()
         SettingsSection(
@@ -437,30 +437,37 @@ fun SoulSettingsScreen(
             footer = stringResource(R.string.soul_personality_footer),
         ) {
             Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                SoulPromptFileRow(
-                    fileName = selectedPrompt.fileName,
-                    onOpen = { editingPromptId = selectedPrompt.id },
-                    onImport = {
-                        importLauncher.launch(
-                            arrayOf(
-                                "text/plain",
-                                "text/markdown",
-                                "text/x-markdown",
-                                "*/*",
-                            ),
-                        )
-                    },
-                )
+                // [T-persona-no-duplicate-row] 原来选「不设置人格」时这里还要印一行
+                // 「不设置人格 / 不向模型发送任何人格文本」，紧接着下面的下拉框
+                // 又写一遍「不设置人格」—— 同一句话一屏出现两次，而且后半句
+                // 只是把「不设置」换个说法。下拉框本身就是状态，这一行多余。
+                if (!noPersonaSelected) {
+                    SoulPromptFileRow(
+                        fileName = selectedPrompt.fileName,
+                        onOpen = { editingPromptId = selectedPrompt.id },
+                        onImport = {
+                            importLauncher.launch(
+                                arrayOf(
+                                    "text/plain",
+                                    "text/markdown",
+                                    "text/x-markdown",
+                                    "*/*",
+                                ),
+                            )
+                        },
+                    )
+                }
                 SoulPromptDropdown(
                     label = stringResource(R.string.soul_prompt_select),
                     prompts = promptIndex.prompts,
-                    selectedId = selectedPrompt.id,
+                    selectedId = promptIndex.selectedId,
                     onSelect = { id ->
                         scope.launch(Dispatchers.IO) {
                             PersonaPromptLibrary.setSelected(context, id)
                         }
                     },
                     onDelete = { pendingDelete = it },
+                    offerNoPersona = true,
                 )
             }
         }
@@ -489,9 +496,14 @@ fun SoulSettingsScreen(
                                 }
                             },
                             onDelete = { pendingDelete = it },
+                            // [T-persona-follow-default-name] 全局选「不设置人格」时，
+                            // selectedPrompt 会回落到 builtinEntry()，于是每个服务商
+                            // 那行写着「跟随默认（SOUL.md）」——和上一段的状态正好
+                            // 相反。跟随的是全局选择，名字就该照全局写。
                             followDefaultLabel = stringResource(
                                 R.string.soul_prompt_follow_default,
-                                selectedPrompt.fileName,
+                                if (noPersonaSelected) stringResource(R.string.soul_prompt_none)
+                                else selectedPrompt.fileName,
                             ),
                             leadingGlyph = true,
                             showDivider = index < instances.lastIndex,
@@ -705,162 +717,5 @@ internal fun soulBodyCountTextAndroid(body: String): String {
     } else {
         val words = trimmed.split(Regex("\\s+")).count { it.isNotEmpty() }
         stringResource(R.string.soul_count_plain_words, words)
-    }
-}
-
-@Composable
-private fun SoulPromptFileRow(
-    fileName: String,
-    onOpen: () -> Unit,
-    onImport: () -> Unit,
-) {
-    val tint = MaterialTheme.colorScheme.onSurface
-    val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SoulFileGlyph(tint = tint, sizeDp = 22.dp)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = fileName,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(R.string.soul_prompt_tap_to_edit),
-                style = MaterialTheme.typography.bodySmall,
-                color = muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        val importCd = stringResource(R.string.soul_prompt_import)
-        IconButton(
-            onClick = onImport,
-            modifier = Modifier.semantics { contentDescription = importCd },
-        ) {
-            SoulPlusGlyph(
-                tint = MaterialTheme.colorScheme.primary,
-                sizeDp = 22.dp,
-            )
-        }
-        SoulChevronGlyph(tint = muted.copy(alpha = 0.7f), sizeDp = 16.dp)
-        Spacer(Modifier.width(8.dp))
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SoulPromptDropdown(
-    label: String,
-    prompts: List<PersonaPromptEntry>,
-    selectedId: String,
-    onSelect: (String) -> Unit,
-    onDelete: ((PersonaPromptEntry) -> Unit)? = null,
-    followDefaultLabel: String? = null,
-    leadingGlyph: Boolean = false,
-    showDivider: Boolean = false,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selectedName = when {
-        selectedId.isBlank() || selectedId == PersonaPromptLogic.FOLLOW_DEFAULT ->
-            followDefaultLabel ?: prompts.firstOrNull()?.fileName.orEmpty()
-        else -> prompts.find { it.id == selectedId }?.fileName
-            ?: followDefaultLabel
-            ?: prompts.firstOrNull()?.fileName.orEmpty()
-    }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (leadingGlyph) {
-                SoulProviderGlyph(
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    sizeDp = 20.dp,
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = it },
-                modifier = Modifier.weight(1f),
-            ) {
-                OutlinedTextField(
-                    value = selectedName,
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text(label) },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
-                    modifier = Modifier
-                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        .fillMaxWidth(),
-                    singleLine = true,
-                )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false },
-                ) {
-                    if (followDefaultLabel != null) {
-                        DropdownMenuItem(
-                            text = { Text(followDefaultLabel) },
-                            onClick = {
-                                onSelect(PersonaPromptLogic.FOLLOW_DEFAULT)
-                                expanded = false
-                            },
-                        )
-                    }
-                    prompts.forEach { prompt ->
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    prompt.fileName,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            onClick = {
-                                onSelect(prompt.id)
-                                expanded = false
-                            },
-                            trailingIcon = if (!prompt.builtin && onDelete != null) {
-                                {
-                                    IconButton(
-                                        onClick = {
-                                            expanded = false
-                                            onDelete(prompt)
-                                        },
-                                    ) {
-                                        Icon(
-                                            m3Icon(Icons.Default.Delete),
-                                            contentDescription = stringResource(R.string.soul_prompt_delete),
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        if (showDivider) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp)
-                    .height(0.5.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
-            )
-        }
     }
 }

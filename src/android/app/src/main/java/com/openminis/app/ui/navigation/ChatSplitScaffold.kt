@@ -703,7 +703,7 @@ private fun NoConversationSelected(
     onToggleSidebar: (() -> Unit)? = null,
     sidebarCollapsed: Boolean = false,
 ) {
-    Surface(modifier = Modifier.fillMaxSize()) {
+    com.openminis.app.ui.glass.GlassSurface(modifier = Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape) {
         // The toggle floats over the centred content rather than sitting in a
         // Column above it, so it lands in the same top-left spot as the chat's
         // own — the control must not appear to move when a session opens.

@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -119,8 +119,12 @@ fun PluginMarketScreen(
                     title = plugin.name,
                     subtitle = buildString {
                         append(plugin.description.take(120).ifBlank { plugin.category })
-                        if (plugin.authType == "api_key") append(" · API key")
-                        append(" · ").append(plugin.tools.size).append(" tools")
+                        if (plugin.authType == "api_key") {
+                            append(" · ").append(stringResource(R.string.plugin_market_api_key_badge))
+                        }
+                        append(" · ").append(
+                            stringResource(R.string.plugin_market_tools_count, plugin.tools.size)
+                        )
                     },
                     checked = on,
                     onCheckedChange = { checked ->
@@ -175,7 +179,9 @@ fun PluginMarketScreen(
                     title = tool.name,
                     subtitle = buildString {
                         append(tool.description.ifBlank { tool.command.take(60) })
-                        append(" · ").append(tool.params.size).append(" params")
+                        append(" · ").append(
+                            stringResource(R.string.plugin_market_params_count, tool.params.size)
+                        )
                         if (!tool.enabled) append(" · ").append(localDisabledSuffix)
                     },
                     onClick = {
@@ -187,7 +193,6 @@ fun PluginMarketScreen(
             }
             SettingsRow(
                 title = stringResource(R.string.plugin_market_local_add),
-                helpText = stringResource(R.string.plugin_market_local_add_hint),
                 onClick = {
                     editTool = LocalToolPluginStore.LocalToolDef(
                         id = "lt-" + java.util.UUID.randomUUID().toString().take(8),

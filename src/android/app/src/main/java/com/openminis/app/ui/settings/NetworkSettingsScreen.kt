@@ -27,7 +27,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Troubleshoot
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,7 +39,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
@@ -202,13 +202,16 @@ fun NetworkSettingsScreen(
 
         // Default route
         // [FEAT-261021-16] What follows the default route besides "Follow Default" scopes.
-        if (page == NetworkPage.ROUTING) SettingsSection(
-            footer = stringResource(R.string.network_default_route_footer) + "\n\n" + stringResource(R.string.network_default_route_covers),
-        ) {
+        // [T-footer-behind-help] No header to hang the ? on, so the 155-character
+        // explanation moves onto the one row it explains. On screen it took 388px
+        // — a third of the viewport — above a row that already says "直连".
+        if (page == NetworkPage.ROUTING) SettingsSection {
             SettingsValueRow(
                 title = stringResource(R.string.network_default_route),
                 value = routeLabel(NetworkRoute.parse(settings.defaultRoute), settings),
                 onClick = { routePicker = RoutePickerTarget.Default },
+                helpText = stringResource(R.string.network_default_route_footer) + "\n\n" +
+                    stringResource(R.string.network_default_route_covers),
                 showDivider = false,
             )
         }
@@ -307,12 +310,15 @@ fun NetworkSettingsScreen(
 
         // [FEAT-261021-23, iOS 45510cce2] Exit node privacy for the shell, shown
         // only while an exit node is selected (both off by default).
+        // [T-footer-behind-help] 178 characters, no header for a ? — it rides on
+        // the first switch instead of pushing the second one off the screen.
         if (page == NetworkPage.TAILSCALE && settings.tailscaleEnabled && ts.isLoggedIn && settings.exitNodeIP != null) {
-            SettingsSection(footer = stringResource(R.string.network_exit_node_privacy_footer)) {
+            SettingsSection {
                 SettingsSwitchRow(
                     title = stringResource(R.string.network_exit_node_dns),
                     checked = settings.exitNodeDNS,
                     onCheckedChange = { on -> NetworkHub.update { it.copy(exitNodeDNS = on) } },
+                    helpText = stringResource(R.string.network_exit_node_privacy_footer),
                 )
                 SettingsSwitchRow(
                     title = stringResource(R.string.network_exit_node_fail_closed),
@@ -425,7 +431,10 @@ fun NetworkSettingsScreen(
 
         if (page == NetworkPage.ROUTING) DiagnosticsSection()
 
-        if (page == NetworkPage.ROUTING) SettingsSection(footer = stringResource(R.string.network_restore_direct_footer) + "\n\n" + stringResource(R.string.network_entry_note)) {
+        // [T-footer-behind-help] 144 characters over a single destructive row;
+        // the text explains what the row does and what survives, so it belongs
+        // behind that row's ?.
+        if (page == NetworkPage.ROUTING) SettingsSection {
             SettingsRow(
                 title = stringResource(R.string.network_restore_direct),
                 icon = Icons.Outlined.Restore,
@@ -433,6 +442,8 @@ fun NetworkSettingsScreen(
                 titleColor = MaterialTheme.colorScheme.error,
                 onClick = if (settings.forceDirect || settings.isUnconfigured) null else ({ NetworkHub.restoreDirect() }),
                 showChevron = false,
+                helpText = stringResource(R.string.network_restore_direct_footer) + "\n\n" +
+                    stringResource(R.string.network_entry_note),
                 showDivider = false,
             )
         }

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -148,22 +148,25 @@ fun DevSuiteSection(
             val st = states[tool.id]?.status ?: DevSuiteStore.Status.NOT_INSTALLED
             SettingsRow(
                 title = tool.name,
-                subtitle = buildString {
-                    append(tool.description)
-                    append(" · ")
-                    append(
-                        when (st) {
-                            DevSuiteStore.Status.INSTALLED -> stringResource(R.string.dev_suite_ready)
-                            DevSuiteStore.Status.INSTALLING ->
-                                states[tool.id]?.progressLine?.take(40)?.ifBlank { null }
-                                    ?: stringResource(R.string.dev_suite_installing)
-                            DevSuiteStore.Status.FAILED ->
-                                states[tool.id]?.progressLine?.take(40)?.ifBlank { null }
-                                    ?: stringResource(R.string.dev_suite_failed)
-                            DevSuiteStore.Status.NOT_INSTALLED -> stringResource(R.string.dev_suite_not_installed)
-                        }
-                    )
+                // [T-devsuite-description-behind-help] The subtitle used to be
+                // `tool.description + " · " + status`, and QEMU's description is
+                // 200 characters of naming-duality caveat — it filled the row's
+                // three allowed lines and got ellipsised, so the status it was
+                // concatenated with was the part cut off. SettingsRow's own
+                // contract says descriptions belong in helpText and the subtitle
+                // is for status; following it here keeps the state readable and
+                // makes the caveat reachable in full.
+                subtitle = when (st) {
+                    DevSuiteStore.Status.INSTALLED -> stringResource(R.string.dev_suite_ready)
+                    DevSuiteStore.Status.INSTALLING ->
+                        states[tool.id]?.progressLine?.take(40)?.ifBlank { null }
+                            ?: stringResource(R.string.dev_suite_installing)
+                    DevSuiteStore.Status.FAILED ->
+                        states[tool.id]?.progressLine?.take(40)?.ifBlank { null }
+                            ?: stringResource(R.string.dev_suite_failed)
+                    DevSuiteStore.Status.NOT_INSTALLED -> stringResource(R.string.dev_suite_not_installed)
                 },
+                helpText = tool.description.takeIf { it.isNotBlank() },
                 onClick = {
                     when {
                         st == DevSuiteStore.Status.INSTALLED -> confirmRemove = tool

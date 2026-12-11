@@ -10,8 +10,6 @@ import com.openminis.app.logging.AppLogger
 import com.openminis.app.provider.ModelsDevApi
 import com.openminis.app.provider.ProviderModelsCache
 import com.openminis.app.provider.EndpointReasoning
-import com.openminis.app.provider.FreeLaneDirectory
-import com.openminis.app.provider.FreeLanes
 import com.openminis.app.provider.applyUserAgentOverride
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -116,11 +114,9 @@ object OpenAIModelsApi {
         val url = buildURL(baseURL)
         val request = Request.Builder()
             .url(url)
-            // A keyless lane must be called with NO credential. An empty token
-            // is not a harmless no-op either way: "Bearer " is a token upstream
-            // cannot validate, and Kilo answers INVALID_TOKEN to any token it
-            // cannot validate — which would come back as a 401 for the whole
-            // catalogue and read as "this endpoint is broken".
+            // An instance allowed to run without a key must be called with NO
+            // credential: "Bearer " is a token upstream cannot validate, and a
+            // 401 on the listing reads as "this endpoint is broken".
             .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
             // [T-provider-custom-user-agent] models-list UA override.
             .applyUserAgentOverride(customUserAgent)
@@ -154,17 +150,10 @@ object OpenAIModelsApi {
             val json = JSONObject(body)
             val data = json.optJSONArray("data") ?: return@withContext fallback
             val parsed = mutableListOf<LLMModel>()
-            // Built-in keyless lane, recognised per lane by host AND by the
-            // credential shape it expects. A user-built instance with a real API
-            // key is never a free lane and keeps the full catalogue.
-            val lane = FreeLanes.forEndpoint(baseURL, apiKey)
-            // The listing's own free declaration per id. Empty for a lane whose
-            // listing makes none, which is what forces that lane onto its rule.
-            val serverSaysFree = mutableMapOf<String, Boolean>()
+
             for (i in 0 until data.length()) {
                 val obj = data.getJSONObject(i)
                 val id = obj.getString("id")
-                if (obj.has("isFree")) serverSaysFree[id] = obj.optBoolean("isFree")
 
                 // Only filter by chat prefixes for official OpenAI endpoints;
                 // custom endpoints (vLLM, Ollama) may serve any model ID.
@@ -211,20 +200,13 @@ object OpenAIModelsApi {
                     )
                 )
             }
-            if (parsed.isEmpty() && lane == null) return@withContext fallback
-            // A free lane owns the empty case: resolve() rebuilds the last known
-            // ids rather than letting a dropped network empty the picker, so it
-            // has to run even when this fetch produced nothing.
+            if (parsed.isEmpty()) return@withContext fallback
             val enriched = if (parsed.isEmpty()) {
                 emptyList()
             } else {
                 ModelsDevApi.enrichModels(parsed)
             }
-            if (lane != null) {
-                FreeLaneDirectory.resolve(context, lane, baseURL, enriched, serverSaysFree)
-            } else {
-                enriched
-            }
+            enriched
         } catch (_: Exception) {
             return@withContext fallback
         }

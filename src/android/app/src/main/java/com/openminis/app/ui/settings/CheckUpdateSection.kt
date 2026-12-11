@@ -20,7 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.SystemUpdate
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -336,7 +336,6 @@ fun CheckUpdateSection() {
         // confirmation dialog, which this toggle bypasses entirely.
         com.openminis.app.ui.settings.SettingsSwitchRow(
             title = stringResource(R.string.check_update_wifi_only),
-            helpText = stringResource(R.string.check_update_wifi_only_sub),
             checked = wifiOnly,
             onCheckedChange = { checked ->
                 wifiOnly = checked
@@ -347,7 +346,6 @@ fun CheckUpdateSection() {
         // channel (android-latest, CI builds). Off by default.
         com.openminis.app.ui.settings.SettingsSwitchRow(
             title = stringResource(R.string.check_update_include_rolling),
-            helpText = stringResource(R.string.check_update_include_rolling_sub),
             checked = includeRolling,
             onCheckedChange = { checked ->
                 includeRolling = checked

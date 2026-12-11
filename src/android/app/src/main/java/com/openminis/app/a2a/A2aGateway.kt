@@ -3,11 +3,21 @@ package com.openminis.app.a2a
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import com.openminis.app.MinisApp
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.zip.ZipInputStream
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Local Agent2API gateway lifecycle for the in-app A2A panel.
@@ -22,21 +32,6 @@ object A2aGateway {
     private const val HOST = "127.0.0.1"
     private const val ROOT = "a2a-gateway"
 
-    /**
-     * 面板 UI 版本戳。改这个字符串（或换 a2a-ui.zip）就会在下次启动时重铺 UI。
-     * 原实现只在 `index.html` 不存在时铺一次，导致 APK 里的 UI 更新永远
-     * 到不了设备 —— 用户看到的还是旧页面。
-     */
-    private const val UI_VERSION = "3.4.2-sw-mobile-editVJ-loginbridge-sms2"
-
-    /** UI 版本戳的短哈希，作为 URL 参数破缓存（Service Worker 也会按 URL 区分）。 */
-    fun uiRevision(): String = UI_VERSION.hashCode().toUInt().toString(16)
-
-    /** 本次 ensureStarted 是否重铺了 UI（面板据此清 HTTP 缓存）。 */
-    @Volatile
-    var uiDeployed: Boolean = false
-        private set
-
     @Volatile
     private var process: Process? = null
 
@@ -45,7 +40,7 @@ object A2aGateway {
         private set
 
     /** 正在启动中（进程已起但 health 未就绪），供面板判断是否应踢保活服务。 */
-    fun isStartingNow(): Boolean = isStarting || process != null
+    fun isStartingNow(): Boolean = isStarting
 
     /**
      * [T-a2a-respawn-gate] 进程真的死了、且没有在重启中 —— watchdog 唯一该重拉的时机。
@@ -75,11 +70,25 @@ object A2aGateway {
     }
 
     private val lock = Any()
+    // Only competing starts wait here. Main-thread stop never acquires this lock.
+    private val startupLock = ReentrantLock()
+    private val lifecycleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var generation = 0L // guarded by lock
+    private var shutdown = CompletableFuture.completedFuture(Unit) // guarded by lock
+    private val mutableState = MutableStateFlow(A2aGatewayState())
+    val state: StateFlow<A2aGatewayState> = mutableState.asStateFlow()
+
+    private fun current(token: Long): Boolean = synchronized(lock) {
+        generation == token && !stopRequested
+    }
+
+    private fun publish(token: Long, phase: A2aGatewayPhase, error: String? = null) = synchronized(lock) {
+        if (generation == token) mutableState.value = A2aGatewayState(phase, token, error)
+    }
 
     /** 网关根目录；服务与日志也用它。 */
     fun rootDir(context: Context): File = File(context.filesDir, ROOT)
     fun dataDir(context: Context): File = File(rootDir(context), "data")
-    fun uiDir(context: Context): File = File(rootDir(context), "ui")
 
     /**
      * 旧路径（`builtin-plugins/a2a`）如果还在，把数据搬过来。
@@ -107,30 +116,37 @@ object A2aGateway {
      */
     @Volatile
     private var probeOk: Boolean = false
+    @Volatile private var probeAtNanos: Long = 0
+    private const val PROBE_MAX_AGE_NANOS = 45_000_000_000L
 
     /** 同步探活。会联网，**只能在后台线程调用**。 */
     fun isRunning(): Boolean {
+        val token = synchronized(lock) { generation }
         val ok = A2aHealthProbe.check("http://$HOST:$PORT/health")
-        probeOk = ok
-        return ok
+        return synchronized(lock) {
+            if (generation != token || stopRequested) return@synchronized false
+            probeOk = ok
+            probeAtNanos = System.nanoTime()
+            if (!isStarting) publish(token, if (ok) A2aGatewayPhase.READY else A2aGatewayPhase.DEGRADED)
+            ok
+        }
     }
 
     /**
      * 主线程安全的存活判断：只看进程句柄与探活缓存，**绝不联网**。
      *
-     * 句柄存在时它是权威的 —— 进程死了就是死了，watchdog 会重拉并换新句柄。
-     * 句柄为空说明网关可能是上个 App 进程遗留的，这时只能信后台线程最近
-     * 一次探活的结果。
+     * A live handle is necessary for an owned process, but is not HTTP readiness.
+     * An inherited process has no handle; either way the probe must still be fresh.
      */
     fun isRunningFast(): Boolean {
+        if (stopRequested) return false
         val handle = process
-        if (handle != null) return handle.isAlive
-        return probeOk
+        if (handle != null && !handle.isAlive) return false
+        return probeOk && System.nanoTime() - probeAtNanos in 0..PROBE_MAX_AGE_NANOS
     }
 
     /** 是否正在后台探活（防止主线程连发时开一堆线程）。 */
-    @Volatile
-    private var probeInFlight: Boolean = false
+    private val probeInFlight = AtomicBoolean(false)
 
     /**
      * 踢一次后台探活，刷新 [probeOk]。
@@ -139,69 +155,75 @@ object A2aGateway {
      * 先信缓存。调一次这个，下一次生命周期回调就能拿到准确值。
      */
     fun refreshProbeAsync() {
-        if (process != null) return
-        if (probeInFlight) return
-        probeInFlight = true
-        Thread({
+        if (stopRequested || !probeInFlight.compareAndSet(false, true)) return
+        lifecycleScope.launch {
             try {
                 isRunning()
             } finally {
-                probeInFlight = false
+                probeInFlight.set(false)
             }
-        }, "a2a-probe").start()
+        }
     }
 
     /** Explicit user action; automatic recovery must never reset stop intent. */
-    fun start(context: Context): Result<Unit> = synchronized(lock) {
+    fun start(context: Context): Result<Unit> {
         A2aPrefs.setGatewayWanted(context, true)
-        stopRequested = false
-        ensureStarted(context)
+        synchronized(lock) {
+            if (stopRequested) generation++
+            stopRequested = false
+        }
+        return ensureStarted(context)
     }
 
     fun ensureStarted(context: Context): Result<Unit> = ensureStarted(context, ::isRunning)
 
-    internal fun ensureStarted(context: Context, healthCheck: () -> Boolean): Result<Unit> = synchronized(lock) {
+    internal fun ensureStarted(context: Context, healthCheck: () -> Boolean): Result<Unit> = startupLock.withLock {
         if (stopRequested || !A2aPrefs.gatewayWanted(context)) {
             return Result.failure(IllegalStateException("stopRequested"))
         }
-        if (healthCheck()) return Result.success(Unit)
+        val (token, pendingStop) = synchronized(lock) { generation to shutdown }
+        try {
+            pendingStop.get(3, TimeUnit.SECONDS)
+        } catch (error: Exception) {
+            publish(token, A2aGatewayPhase.FAILED, "ShutdownIncomplete")
+            return Result.failure(IllegalStateException("previous gateway shutdown is incomplete", error))
+        }
+        if (!current(token)) return Result.failure(IllegalStateException("stopRequested"))
+        val healthy = healthCheck()
+        if (!current(token) || !A2aPrefs.gatewayWanted(context)) return Result.failure(IllegalStateException("stopRequested"))
+        if (healthy) {
+            synchronized(lock) {
+                if (!current(token)) return Result.failure(IllegalStateException("stopRequested"))
+                probeOk = true
+                probeAtNanos = System.nanoTime()
+                publish(token, A2aGatewayPhase.READY)
+            }
+            return Result.success(Unit)
+        }
         // A slow /health is not proof of process death. Do not touch its database,
         // replace its handle, or spawn a second process against the same port.
         if (process?.isAlive == true) {
+            publish(token, A2aGatewayPhase.DEGRADED, "HealthUnavailable")
             return Result.failure(IllegalStateException("gateway process is alive but health is unavailable"))
         }
         process = null
         isStarting = true
+        publish(token, A2aGatewayPhase.STARTING)
         try {
-            if (stopRequested || !A2aPrefs.gatewayWanted(context)) {
+            if (!current(token) || !A2aPrefs.gatewayWanted(context)) {
                 return Result.failure(IllegalStateException("stopRequested"))
             }
             migrateLegacyData(context)
             val dataDir = dataDir(context)
-            val uiDir = uiDir(context)
             dataDir.mkdirs()
             File(dataDir, "tmp").mkdirs()
 
-            val stamp = File(rootDir(context), "ui.version")
-            val needUi = !File(uiDir, "index.html").isFile ||
-                !stamp.isFile ||
-                stamp.readText().trim() != UI_VERSION
-            if (needUi) {
-                runCatching { deployUi(context, uiDir) }
-                    .onFailure { return Result.failure(it) }
-                uiDeployed = true
-                runCatching { stamp.writeText(UI_VERSION) }
-            }
+            // Native pages own the UI. Do not unzip/redeploy a second management frontend.
+            val nativeOnlyUi = File(rootDir(context), "native-only").apply { mkdirs() }
             runCatching { installBundledPlugins(context, dataDir) }
-            // 清掉历史插件安装失败记录。网关把 operations 持久化在 kv 里
-            // （键 `pluginOperation:<id>`），启动时读回内存 —— 之前尝试「在面板里
-            // 升级插件」必然失败（它把二进制解到 app 私有目录再 exec，被 noexec 拒），
-            // 那条红字会一直挂在插件页上，让人以为插件坏了。此刻网关还没起，独占
-            // 写库是安全的。
-            runCatching { clearStalePluginOperations(dataDir) }
-            // 内嵌手机端不提供面板账号体系：启动前删掉管理员记录，让网关按
-            // “尚未初始化”放行 /m。只保留对外请求用的 API Key。
-            runCatching { clearPanelAdmin(dataDir) }
+                .onFailure { return Result.failure(it) }
+            // The embedded server owns its authentication/operation database.
+            // A restart must preserve panel sessions and failure diagnostics.
 
             // [T-a2a-dns-probe] 双栈探针：只在解析不到 IPv4 时留痕，不阻塞启动。
             // Android 的 DNS 走 netd（bionic），KSU 那套改 resolv.conf 的路径在这里
@@ -234,11 +256,10 @@ object A2aGateway {
                 put("AGENT2API_HOST", HOST)
                 put("AGENT2API_PROXY_PORT", PORT.toString())
                 put("AGENT2API_PROXY_HOME", dataDir.absolutePath)
-                put("AGENT2API_UI_DIR", uiDir.absolutePath)
-                put("AGENT2API_ALLOW_NO_KEY", "1")
-                // 手机壳直接打开 /m：启动时预置一个只属于本机的管理员，随后
-                // A2aPanelAuth 会静默换取会话 Cookie。不要再把 panelAdmin 删掉，
-                // 否则网页端会进入“首次注册管理员”的登录页。
+                put("AGENT2API_UI_DIR", nativeOnlyUi.absolutePath)
+                put("AGENT2API_MINIS_BRIDGE_TOKEN", A2aPrefs.routingBridgeToken(context))
+                // Native channel management authenticates its private localhost session.
+                // Preserve this administrator and persisted account state across restarts.
                 put("AGENT2API_ADMIN_USER", A2aPrefs.PANEL_ADMIN_USER)
                 put("AGENT2API_ADMIN_PASSWORD", panelPassword)
                 put("AGENT2API_SELF_UPDATE", "0")
@@ -247,99 +268,114 @@ object A2aGateway {
                 put("TMPDIR", File(dataDir, "tmp").absolutePath)
             }
 
+            if (!current(token)) return Result.failure(IllegalStateException("stopRequested"))
             val started = try {
                 builder.start()
             } catch (error: Throwable) {
                 return Result.failure(error)
             }
-            process = started
+            val accepted = synchronized(lock) {
+                if (current(token)) { process = started; true } else false
+            }
+            if (!accepted) {
+                retireProcess(started)
+                return Result.failure(IllegalStateException("stopRequested"))
+            }
 
-            val deadline = System.currentTimeMillis() + 20_000
-            while (System.currentTimeMillis() < deadline) {
-                if (stopRequested || !A2aPrefs.gatewayWanted(context)) {
-                    started.destroy()
-                    process = null
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+            while (System.nanoTime() < deadline) {
+                if (!current(token) || !A2aPrefs.gatewayWanted(context)) {
+                    retireProcess(started)
                     return Result.failure(IllegalStateException("stopRequested"))
                 }
                 if (isRunning()) {
-                    // 网关就绪 → 把它接成 Minis 的一个 AI 服务商，用户在
-                    // 「AI 服务商」里直接看到 Agent2API 及其模型，不必手动填地址。
-                    // 失败不能影响网关本身，所以整段吞异常（内部已记日志）。
-                    if (A2aPrefs.providerSyncEnabled(context)) {
-                        runCatching {
-                            val app: MinisApp? = context.applicationContext as? MinisApp
-                            val repository = app?.providerRepositoryOrNull
-                            if (repository != null) {
-                                A2aProviderBridge.sync(repository, context)
-                            }
-                        }
-                    }
+                    if (!current(token)) return Result.failure(IllegalStateException("stopRequested"))
+                    publish(token, A2aGatewayPhase.READY)
+                    // Independent module sources observe READY through the shared state flow.
+                    // Do not register an opaque "Agent2API" API provider.
                     return Result.success(Unit)
                 }
                 if (!started.isAlive) break
                 Thread.sleep(250)
             }
-            started.destroy()
-            process = null
+            retireProcess(started)
             Result.failure(IllegalStateException("health timeout; see ${logFile(context)}"))
         } finally {
             isStarting = false
-        }
-    }
-
-    /**
-     * 删除 kv 里的 `panelAdmin` 记录。手机端由外壳直接打开面板，不做账号密码
-     * 登录；管理员记录只存在于 app 私有 sqlite，必须在原生层、网关启动前删。
-     * 只在网关停止时调用。
-     */
-    private fun clearPanelAdmin(dataDir: File) {
-        val dbFile = File(dataDir, "agent2api.db")
-        if (!dbFile.isFile) return
-        runCatching {
-            android.database.sqlite.SQLiteDatabase.openDatabase(
-                dbFile.absolutePath,
-                null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
-            ).use { db ->
-                db.delete("kv", "key = ?", arrayOf("panelAdmin"))
+            synchronized(lock) {
+                if (current(token) && mutableState.value.phase == A2aGatewayPhase.STARTING) {
+                    publish(token, A2aGatewayPhase.FAILED, "StartupFailed")
+                }
             }
         }
     }
 
-    /**
-     * 删除 kv 里的 `pluginOperation:*` 记录（插件页那条「启动失败」的来源）。
-     * 只在网关停止时调用。
-     */
-    private fun clearStalePluginOperations(dataDir: File) {
-        val dbFile = File(dataDir, "agent2api.db")
-        if (!dbFile.isFile) return
-        runCatching {
-            android.database.sqlite.SQLiteDatabase.openDatabase(
-                dbFile.absolutePath,
-                null,
-                android.database.sqlite.SQLiteDatabase.OPEN_READWRITE,
-            ).use { db ->
-                db.delete("kv", "key LIKE ?", arrayOf("pluginOperation:%"))
+    /** Always confirm exit before releasing startup serialization or forgetting a child. */
+    private fun retireProcess(handle: Process): Boolean {
+        return try {
+            handle.destroy()
+            if (!handle.waitFor(750, TimeUnit.MILLISECONDS)) {
+                handle.destroyForcibly()
+                check(handle.waitFor(750, TimeUnit.MILLISECONDS)) { "gateway process did not exit" }
             }
+            synchronized(lock) { if (process === handle) process = null }
+            true
+        } catch (error: Exception) {
+            // Retain ownership: a later start must not deploy/spawn over a live child.
+            synchronized(lock) { if (process == null) process = handle }
+            false
         }
     }
 
+    /** Blocking restart is called by the IO action runner, never by Main. */
     fun restart(context: Context): Result<Unit> {
-        A2aPrefs.setGatewayWanted(context, true)
         stop()
-        Thread.sleep(400)
-        if (!A2aPrefs.gatewayWanted(context)) return Result.failure(IllegalStateException("stopRequested"))
-        stopRequested = false
-        return ensureStarted(context)
+        return start(context)
     }
 
+    /** Submit stop intent immediately; slow process teardown never blocks Main. */
     fun stop() {
-        stopRequested = true
-        probeOk = false
-        android.os.Handler(android.os.Looper.getMainLooper()).post { A2aBubble.hide() }
+        com.openminis.app.data.repository.CatalogRuntimeRevision.invalidate(A2aProviderBridge.INSTANCE_ID)
+        val token: Long
+        val handle: Process?
+        val completion: CompletableFuture<Unit>
         synchronized(lock) {
-            process?.destroy()
-            process = null
+            stopRequested = true
+            probeOk = false
+            probeAtNanos = 0
+            token = ++generation
+            handle = process
+            if (handle == null && !shutdown.isDone) {
+                // Keep the existing completion barrier for a start waiting on shutdown.
+                mutableState.value = A2aGatewayState(A2aGatewayPhase.STOPPING, token)
+                shutdown.whenComplete { _, error ->
+                    publish(token, if (error == null) A2aGatewayPhase.STOPPED else A2aGatewayPhase.FAILED,
+                        if (error == null) null else "ShutdownIncomplete")
+                }
+                return
+            }
+            completion = CompletableFuture()
+            shutdown = completion
+            mutableState.value = A2aGatewayState(A2aGatewayPhase.STOPPING, token)
+        }
+        // A plain-JVM lifecycle test has no Android main looper.
+        runCatching {
+            android.os.Handler(android.os.Looper.getMainLooper()).post { A2aBubble.hide() }
+        }
+        if (handle == null) {
+            publish(token, A2aGatewayPhase.STOPPED)
+            completion.complete(Unit)
+            return
+        }
+        lifecycleScope.launch {
+            try {
+                check(retireProcess(handle)) { "gateway process did not exit" }
+                publish(token, A2aGatewayPhase.STOPPED)
+                completion.complete(Unit)
+            } catch (error: Exception) {
+                publish(token, A2aGatewayPhase.FAILED, "ShutdownIncomplete")
+                completion.completeExceptionally(error)
+            }
         }
     }
 
@@ -359,53 +395,6 @@ object A2aGateway {
     fun bubbleAllowed(): Boolean = !stopRequested && isRunningFast()
 
     fun logFile(context: Context): File = File(dataDir(context), "gateway.log")
-
-    private fun deployUi(context: Context, uiDir: File) {
-        val parent = uiDir.parentFile ?: context.filesDir
-        val staging = File(parent, ".staging")
-        staging.deleteRecursively()
-        staging.mkdirs()
-        context.assets.open("a2a/a2a-ui.zip").use { raw ->
-            ZipInputStream(raw).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    // 手机壳自己完成本机认证，不部署网页端管理员登录页。
-                    // 服务端若仍把 /login 重定向过来，这里也不会留下可进入的页面。
-                    val baseName = entry.name.substringAfterLast('/')
-                    if (baseName == "login.html" || baseName == "sms-login.html" || baseName == "web-login.html") {
-                        zip.closeEntry()
-                        continue
-                    }
-                    val target = File(staging, entry.name)
-                    if (!target.canonicalPath.startsWith(staging.canonicalPath + File.separator)) {
-                        zip.closeEntry()
-                        continue
-                    }
-                    if (entry.isDirectory) {
-                        target.mkdirs()
-                    } else {
-                        target.parentFile?.mkdirs()
-                        target.outputStream().use { output -> zip.copyTo(output) }
-                    }
-                    zip.closeEntry()
-                }
-            }
-        }
-        uiDir.deleteRecursively()
-        if (!staging.renameTo(uiDir)) {
-            throw IllegalStateException("cannot deploy a2a UI")
-        }
-        // 旧缓存目录可能已在 uiDir 里残留登录页（升级 UI_VERSION 强制重铺会整目录
-        // 删掉，但防御性再删一次，覆盖 staging 修复/异常恢复路径）。
-        runCatching {
-            File(uiDir, "login.html").delete()
-            File(uiDir, "sms-login.html").delete()
-            File(uiDir, "web-login.html").delete()
-        }
-        runCatching {
-            File(parent, "ui.version").writeText(UI_VERSION)
-        }
-    }
 
     /**
      * 新版 Agent2API 把 provider 拆成插件，启动时只认 plugins.json 注册表，
@@ -429,13 +418,17 @@ object A2aGateway {
         version: String,
         nativeName: String,
     ) {
+        val source = File(context.applicationInfo.nativeLibraryDir, nativeName)
+        check(source.isFile) { "bundled channel executable is missing: $nativeName" }
         val target = File(dataDir, "plugins/$id/$version")
         if (!File(target, "pack.json").isFile) {
             copyAssetTree(context, "a2a/packs/$id", target)
         }
         val binary = File(File(target, "bin"), id)
-        val source = File(context.applicationInfo.nativeLibraryDir, nativeName)
-        if (!source.isFile) return
+        if (runCatching { java.nio.file.Files.isSameFile(binary.toPath(), source.toPath()) }.getOrDefault(false)) {
+            registerPack(dataDir, id, version)
+            return
+        }
 
         /*
          * Android 10+ 的 app 私有目录是 noexec 的：把 bionic 二进制 copy 到
@@ -460,10 +453,8 @@ object A2aGateway {
         }.getOrElse { false }
         if (!linked) {
             // 退路：不支持 symlink 的文件系统才复制（某些设备上仍可能 noexec）。
-            runCatching {
-                source.copyTo(binary, overwrite = true)
-                binary.setExecutable(true, false)
-            }.onFailure { return }
+            source.copyTo(binary, overwrite = true)
+            check(binary.setExecutable(true, false)) { "bundled channel executable is not executable" }
         }
         registerPack(dataDir, id, version)
     }
@@ -472,7 +463,7 @@ object A2aGateway {
     private fun registerPack(dataDir: File, id: String, version: String) {
         val registryFile = File(dataDir, "plugins/plugins.json")
         val root = if (registryFile.isFile) {
-            runCatching { JSONObject(registryFile.readText()) }.getOrElse { JSONObject() }
+            JSONObject(registryFile.readText())
         } else {
             JSONObject()
         }
@@ -517,7 +508,15 @@ object A2aGateway {
         }
         root.put("packs", packs)
         registryFile.parentFile?.mkdirs()
-        registryFile.writeText(root.toString())
+        val atomic = android.util.AtomicFile(registryFile)
+        val stream = atomic.startWrite()
+        try {
+            stream.write(root.toString().toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(stream)
+        } catch (error: Exception) {
+            atomic.failWrite(stream)
+            throw error
+        }
     }
 
     private fun copyAssetTree(context: Context, assetPath: String, target: File) {

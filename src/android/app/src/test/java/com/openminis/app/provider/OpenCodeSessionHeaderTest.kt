@@ -44,7 +44,7 @@ class OpenCodeSessionHeaderTest {
             enabled = true,
         )
         assertEquals(sid, headers[OpenCodeSessionHeader.HEADER])
-        // ZenFreeLaneGate sends both spellings so relays keyed on either route.
+        // Both spellings are sent so relays keyed on either route work.
         assertEquals(sid, headers["x-opencode-session-id"])
     }
 

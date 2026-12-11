@@ -125,6 +125,5 @@ fun AddCustomModelScreen(
         ) {
             Text(stringResource(R.string.common_save))
         }
-        Spacer(Modifier.height(20.dp))
     }
 }

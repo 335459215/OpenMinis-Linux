@@ -207,40 +207,17 @@ private inline fun ChatViewModel.compactAllImpl(
         // user-facing message can say so and invite a retry.
         var timedOut = false
         try {
-            val existing = _compactSummary.value
-            val summaryFromModel = runTwoShotCompact(
+            // The marker and its covered range are one snapshot. The UI flow
+            // may not yet be hydrated after restore; never omit marker memory.
+            val existing = CompactHandoffRetention.previousSummary(prev?.summary, _compactSummary.value)
+            val summary = runTwoShotCompact(
                 messages = toCompact,
                 previousSummary = existing,
                 stages = stages,
                 timeoutMs = timeoutMs,
             )
-            // [T-009] A blank summary used to abort the whole pass, leaving the
-            // history to keep growing until the next request died on context
-            // length. Fall back to a labelled, model-free digest so compaction
-            // always lands; the model summary can be retried later.
-            val summary = if (summaryFromModel.isEmpty()) {
-                val digest = CompactFallback.digest(
-                    transcript = transcriptText,
-                    messageCount = toCompact.size,
-                    header = context.getString(R.string.compact_fallback_header),
-                )
-                if (!CompactFallback.usable(digest)) {
-                    withContext(Dispatchers.Main) {
-                        appendSystemInfo("Compaction produced no output — try again later.", "compact")
-                    }
-                    return@launch
-                }
-                AppLogger.info(
-                    ChatViewModel.TAG,
-                    "[Compact] summary model returned nothing; local digest ${digest.length} chars",
-                )
-                withContext(Dispatchers.Main) {
-                    appendSystemInfo(context.getString(R.string.compact_fallback_used), "compact")
-                }
-                digest
-            } else {
-                summaryFromModel
-            }
+            // Exhausted providers throw before any marker or summary mutation.
+            // A local excerpt (or the old summary) cannot claim new coverage.
             lastSummary = summary
 
             val sid = realSessionId.ifEmpty { sessionId }
@@ -531,5 +508,74 @@ private inline fun ChatViewModel.compactAllImpl(
             }
             _autoNewSessionEvent.tryEmit(Unit)
         }
+    }
+}
+
+/**
+ * Pure handoff rules shared by the leaf input and the fallback walk. Summaries
+ * are lossy working context, not an archive: original messages and markers stay
+ * in the repository. In particular, old-only or partial-input output must never
+ * be mistaken for coverage of a newly advanced marker.
+ */
+internal object CompactHandoffRetention {
+    const val MAX_OUTPUT_TOKENS = 4_096
+
+    fun previousSummary(markerSummary: String?, memorySummary: String?): String? =
+        markerSummary?.takeIf { it.isNotBlank() } ?: memorySummary?.takeIf { it.isNotBlank() }
+
+    fun conversationText(previousSummary: String?, transcript: String): String =
+        if (previousSummary.isNullOrBlank()) transcript
+        else "Previous context summary (carry forward still-relevant state):\n$previousSummary\n\n" +
+            "New conversation to merge:\n$transcript"
+
+    // Preserve opaque retrieval citations exactly, including references in the
+    // middle of long tool outputs that the transcript preview cannot include.
+    private val citation = Regex("""cite[^\r\n]+|【[^】\r\n]+】""")
+
+    fun originalReferences(sources: Sequence<String>): List<String> = sources
+        .flatMap { citation.findAll(it).map { match -> match.value } }
+        .distinct()
+        .toList()
+
+    fun retainedSummary(candidate: String, previousSummary: String?, references: List<String>): String {
+        val text = candidate.trim()
+        check(text.isNotEmpty()) { "empty compact summary" }
+        check(previousSummary.isNullOrBlank() || text != previousSummary.trim()) {
+            "compact summary only repeated the previous summary; new history is not covered"
+        }
+        val missing = references.filterNot { it in text }
+        return if (missing.isEmpty()) text else text +
+            "\n\nOriginal retrieval references (context remains in original history):\n" +
+            missing.joinToString("\n")
+    }
+
+    /**
+     * Each model sees the SAME full range. A smaller tail is not a safe retry
+     * when the caller intends to advance a marker over the entire range.
+     * No successful candidate means throw before the caller can persist state.
+     * The injected attempt makes this contract executable without a live model.
+     */
+    suspend fun <T> summarizeWithFallback(
+        stages: List<T>,
+        previousSummary: String?,
+        references: List<String>,
+        acceptable: (String) -> Boolean,
+        retryable: (Exception) -> Boolean = { it !is CancellationException },
+        onFailure: (T, Exception) -> Unit = { _, _ -> },
+        attempt: suspend (T) -> String,
+    ): String {
+        var failure: Exception? = null
+        for (stage in stages) {
+            try {
+                val candidate = attempt(stage).trim()
+                check(acceptable(candidate)) { "compact summary failed the quality check (${candidate.length} chars)" }
+                return retainedSummary(candidate, previousSummary, references)
+            } catch (error: Exception) {
+                if (!retryable(error)) throw error
+                failure = error
+                onFailure(stage, error)
+            }
+        }
+        throw IllegalStateException("No complete compact summary; previous marker and history kept unchanged", failure)
     }
 }

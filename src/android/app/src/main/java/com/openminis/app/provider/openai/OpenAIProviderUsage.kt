@@ -29,6 +29,10 @@ internal fun OpenAIProvider.parseChatCompletionsUsage(usage: JSONObject): LLMUsa
         outputTokens = usage.optInt("completion_tokens", 0),
         cacheReadInputTokens = cacheRead,
         latestContextTokens = promptTokens,
+        // [T-thinking-tokens-only] Only meaningful when > 0: a zero here cannot be
+        // told apart from "this provider has no such counter".
+        reasoningTokens = usage.optJSONObject("completion_tokens_details")
+            ?.optInt("reasoning_tokens")?.takeIf { it > 0 },
     )
 }
 
@@ -53,5 +57,9 @@ internal fun OpenAIProvider.parseResponsesAPIUsage(usage: JSONObject): LLMUsage 
         outputTokens = usage.optInt("output_tokens", 0),
         cacheReadInputTokens = cacheRead,
         latestContextTokens = inputTokens,
+        // [T-thinking-tokens-only] Responses API reports it under a different
+        // details object; same > 0 rule as the Chat Completions path.
+        reasoningTokens = usage.optJSONObject("output_tokens_details")
+            ?.optInt("reasoning_tokens")?.takeIf { it > 0 },
     )
 }

@@ -1,7 +1,6 @@
 package com.openminis.app.provider.openai
 
 import com.openminis.app.network.applyAppTrustStore
-import com.openminis.app.provider.ZenFreeLaneGate
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -13,12 +12,9 @@ import java.util.concurrent.TimeUnit
  * all keep their original comments, because each of them exists because of a
  * specific field failure and the reasoning is load-bearing.
  *
- * The single addition is [ZenFreeLaneGate], which satisfies the keyless
- * OpenCode Zen lane's request-body gate on the wire. Its scope is narrow by
- * construction — it rewrites only a POST to a Zen host that carries the
- * `Bearer public` placeholder credential — so every other provider's traffic
- * passes through byte-identical, and a user-built Zen instance configured with
- * a real API key is never rewritten either.
+ * [T-free-lanes-removed] The keyless-lane interceptor that used to sit on this
+ * chain is gone with the lanes themselves; every provider now goes through
+ * byte-identical.
  */
 internal object OpenAILlmHttpClient {
 
@@ -72,10 +68,7 @@ internal object OpenAILlmHttpClient {
         // pass is what clears tunnels that died with the previous interface.
         .connectionPool(com.openminis.app.network.NetworkMonitor.sharedLLMConnectionPool)
         .eventListenerFactory { OkHttpNetTraceListener() }
-        // Keyless Zen lane: the endpoint refuses by request-body shape, so the
-        // gate has to sit on the wire where every call path (streaming,
-        // subagents, vision, compaction, titles) picks it up at once.
-        .addInterceptor(ZenFreeLaneGate)
+
         // [GH#258][GH#287] Trust a user-imported CA on custom endpoints.
         // Applied last so it only changes TLS when the store actually has one.
         .applyAppTrustStore()

@@ -31,14 +31,14 @@ class CapabilityRouterTest {
     }
 
     @Test
-    fun `no capable member keeps original pool`() {
+    fun `no capable member returns no route`() {
         val a = entry("a", "text")
         val b = entry("b", "text")
         val picked = CapabilityRouter.pickMembers(
             listOf(a, b),
             setOf(ModelCapability.IMAGE_INPUT),
         )
-        assertEquals(listOf("a", "b"), picked.map { it.id })
+        assertTrue(picked.isEmpty())
     }
 
     @Test
@@ -54,16 +54,16 @@ class CapabilityRouterTest {
     }
 
     @Test
-    fun `neededForTask infers image from text`() {
+    fun `text hints do not create hard image requirements`() {
         val need = CapabilityRouter.neededForTask("请识图这张截图", hasImage = false)
-        assertEquals(setOf(ModelCapability.IMAGE_INPUT), need)
+        assertEquals(emptySet<ModelCapability>(), need)
     }
 
     @Test
     fun `decide exposes reason when pool has no vision`() {
         val a = entry("a", "text")
         val d = CapabilityRouter.decide(listOf(a), setOf(ModelCapability.IMAGE_INPUT), "a")
-        assertEquals(listOf("a"), d.members.map { it.id })
+        assertTrue(d.members.isEmpty())
         assertTrue(d.reason!!.contains("no group member"))
     }
 }

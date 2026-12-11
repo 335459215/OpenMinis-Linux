@@ -36,7 +36,24 @@ data class McpRequestOptions(
     val onProgress: ((McpProgress) -> Unit)? = null,
     val onAbortHandle: ((abort: () -> Unit) -> Unit)? = null,
     val abortReason: String? = null,
-)
+    /** Total request budget; progress only refreshes the idle timeout. */
+    val absoluteTimeoutMs: Long? = null,
+    /** Monotonic deadline shared by initialization and tools/call. */
+    val deadlineNanos: Long? = null,
+) {
+    internal fun withDeadline(): McpRequestOptions = if (deadlineNanos != null) this else copy(
+        deadlineNanos = System.nanoTime() +
+            (absoluteTimeoutMs ?: McpRequestBook.DEFAULT_ABSOLUTE_TIMEOUT_MS).coerceAtLeast(1) * 1_000_000L,
+    )
+
+    internal fun remainingBudgetMs(): Long {
+        val deadline = deadlineNanos ?: return (
+            absoluteTimeoutMs ?: McpRequestBook.DEFAULT_ABSOLUTE_TIMEOUT_MS).coerceAtLeast(1)
+        val remaining = deadline - System.nanoTime()
+        if (remaining <= 0) throw McpError(McpError.TIMEOUT, "absolute MCP request deadline exceeded")
+        return ((remaining + 999_999) / 1_000_000).coerceAtLeast(1)
+    }
+}
 
 /**
  * [T-mcp-request-book] In-flight request bookkeeping for the stdio client —
@@ -63,6 +80,7 @@ class McpRequestBook(
     companion object {
         /** pi client.ts `DEFAULT_REQUEST_TIMEOUT_MS`. */
         const val DEFAULT_REQUEST_TIMEOUT_MS = 30_000L
+        const val DEFAULT_ABSOLUTE_TIMEOUT_MS = 300_000L
 
         /** pi client.ts timeout reason string. */
         const val TIMEOUT_REASON = "Request timed out"
@@ -84,11 +102,13 @@ class McpRequestBook(
         val onProgress: ((McpProgress) -> Unit)?,
         val progressToken: String?,
         val replies: LinkedBlockingQueue<Outcome>,
+        val absoluteTimeoutMs: Long,
     ) {
-        internal var settled = false
+        @Volatile internal var settled = false
         internal var aborted = false
         internal var armGen = 0
-        internal var deadlineMs = 0L
+        @Volatile internal var deadlineMs = 0L
+        internal var absoluteDeadlineMs = Long.MAX_VALUE
         internal var disarm: (() -> Unit)? = null
     }
 
@@ -102,7 +122,7 @@ class McpRequestBook(
             ScheduledThreadPoolExecutor(
                 1,
                 ThreadFactory { r -> Thread(r, "mcp-request-timer").apply { isDaemon = true } },
-            )
+            ).apply { removeOnCancelPolicy = true }
         } else {
             null
         }
@@ -128,8 +148,10 @@ class McpRequestBook(
         onProgress: ((McpProgress) -> Unit)? = null,
         progressToken: String? = null,
         replies: LinkedBlockingQueue<Outcome> = LinkedBlockingQueue(),
+        absoluteTimeoutMs: Long = 0L,
     ): Pending = synchronized(lock) {
-        val entry = Pending(id, method, timeoutMs, cancellable, onProgress, progressToken, replies)
+        val entry = Pending(id, method, timeoutMs, cancellable, onProgress, progressToken, replies, absoluteTimeoutMs)
+        if (absoluteTimeoutMs > 0) entry.absoluteDeadlineMs = nowMs() + absoluteTimeoutMs
         pending[id] = entry
         if (progressToken != null) tokenIndex[progressToken] = id
         armLocked(entry)
@@ -267,12 +289,13 @@ class McpRequestBook(
         entry.disarm?.invoke()
         entry.disarm = null
         entry.armGen += 1
-        entry.deadlineMs = nowMs() + entry.timeoutMs
-        // pi: a non-finite/non-positive timeout never arms a timer.
-        if (entry.timeoutMs <= 0) return
+        val now = nowMs()
+        val idleDeadline = if (entry.timeoutMs > 0) now + entry.timeoutMs else Long.MAX_VALUE
+        entry.deadlineMs = minOf(idleDeadline, entry.absoluteDeadlineMs)
+        if (entry.deadlineMs == Long.MAX_VALUE) return
         val id = entry.id
         val gen = entry.armGen
-        entry.disarm = schedule(entry.timeoutMs) { onTimerFired(id, gen) }
+        entry.disarm = schedule((entry.deadlineMs - now).coerceAtLeast(0)) { onTimerFired(id, gen) }
     }
 
     private fun onTimerFired(id: String, gen: Int) {
@@ -290,7 +313,9 @@ class McpRequestBook(
     private fun timeoutFailure(entry: Pending): Outcome.Failed = Outcome.Failed(
         McpError(
             McpError.TIMEOUT,
-            "no reply to '${entry.method}' within ${entry.timeoutMs / 1000}s",
+            if (entry.deadlineMs == entry.absoluteDeadlineMs)
+                "absolute deadline exceeded for '${entry.method}'; tool outcome may be uncertain"
+            else "no reply to '${entry.method}' within ${entry.timeoutMs / 1000}s",
         ),
     )
 

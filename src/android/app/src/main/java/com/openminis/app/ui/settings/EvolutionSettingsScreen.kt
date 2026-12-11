@@ -43,7 +43,6 @@ fun EvolutionSettingsScreen(onBack: () -> Unit) {
         ) {
             SettingsSwitchRow(
                 title = stringResource(R.string.evolution_enable_title),
-                helpText = stringResource(R.string.evolution_enable_subtitle),
                 checked = enabled,
                 onCheckedChange = { on ->
                     enabled = on

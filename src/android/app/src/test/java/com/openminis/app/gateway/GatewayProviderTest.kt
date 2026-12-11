@@ -21,6 +21,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.CancellationException
+import com.openminis.app.routing.PartialStreamFailure
+import com.openminis.app.routing.RoutingExecutionContext
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -70,7 +74,7 @@ class GatewayProviderTest {
     private class FakeRepo(
         private val candidates: Map<String, List<RouteCandidate>>,
         private val channels: Map<String, com.openminis.app.gateway.store.ChannelEntity>,
-        keys: Map<String, String>,
+        private val keys: Map<String, String>,
     ) : GatewayRepository(FakeDao(), FakeKeyStore(keys)) {
         var candidatesCalls = 0
         override suspend fun candidatesFor(alias: String): List<RouteCandidate> {
@@ -79,7 +83,7 @@ class GatewayProviderTest {
         }
 
         override suspend fun channelById(id: String) = channels[id]
-        override fun apiKey(accountId: String): String? = "sk-$accountId"
+        override fun apiKey(accountId: String): String? = keys[accountId]
     }
 
     /** 脚本化底层 provider：每次 stream 按脚本弹出一段行为。 */
@@ -227,7 +231,7 @@ class GatewayProviderTest {
     }
 
     @Test
-    fun `stream broken mid-stream restarts full stream on next candidate`() = runTest {
+    fun `stream broken after content terminates without replay on another candidate`() = runTest {
         val scripts = mapOf(
             "a" to mutableListOf<ScriptedProvider.Script>(
                 ScriptedProvider.Script.BreakMidStream("partial-a", RuntimeException("reset-a")),
@@ -239,13 +243,16 @@ class GatewayProviderTest {
         val repo = repo(mapOf("alias" to listOf(candidate("a", 1), candidate("b", 2))))
         val gp = provider(repo, Router(), scripts)
 
-        val chunks = stream(gp).toList()
-        // 已发出的 a 部分块不撤回；随后 b 的整段流（含 Started）重开
+        val chunks = mutableListOf<LLMStreamChunk>()
+        try {
+            stream(gp).collect { chunks.add(it) }
+            fail("expected a partial stream failure")
+        } catch (_: PartialStreamFailure) { }
         assertEquals(LLMStreamChunk.Started, chunks.first())
         val texts = chunks.filterIsInstance<LLMStreamChunk.Text>().map { it.text }
-        assertEquals(listOf("partial-a", "full-b"), texts)
+        assertEquals(listOf("partial-a"), texts)
         assertEquals(0, scripts["a"]!!.size) // 断流脚本已被消费
-        assertEquals(0, scripts["b"]!!.size)
+        assertEquals(1, scripts["b"]!!.size)
     }
 
     @Test
@@ -289,12 +296,37 @@ class GatewayProviderTest {
         val router = Router()
         val gp = provider(repo, router, scripts)
 
-        val chunks = stream(gp).toList()
+        val chunks = withContext(RoutingExecutionContext(sessionId = "session")) { stream(gp).toList() }
         val texts = chunks.filterIsInstance<LLMStreamChunk.Text>().map { it.text }
         assertEquals(listOf("hello-b"), texts)
 
         // 粘性验证：下一次 plan，a 未被 try 过、b 优先级更差，但 b 粘性命中应提到最前
-        val ordered = router.plan("gateway:gw1:alias", listOf(candidate("a", 1), candidate("b", 2)))
+        val ordered = router.plan("gateway:gw1:alias:session", listOf(candidate("a", 1), candidate("b", 2)))
         assertEquals("b", ordered.first().accountId)
+    }
+
+    @Test fun `cancellation does not try another candidate or penalize account`() = runTest {
+        val scripts = mapOf(
+            "a" to mutableListOf<ScriptedProvider.Script>(ScriptedProvider.Script.FailBeforeFirst(CancellationException("stop"))),
+            "b" to mutableListOf<ScriptedProvider.Script>(ScriptedProvider.Script.Ok("unused")),
+        )
+        val repository = repo(mapOf("alias" to listOf(candidate("a", 1), candidate("b", 2))))
+        val router = Router()
+        try {
+            stream(provider(repository, router, scripts)).toList()
+            fail("expected cancellation")
+        } catch (_: CancellationException) { }
+        assertEquals(1, scripts["b"]!!.size)
+        assertEquals(com.openminis.app.gateway.router.RouterHealthState.HEALTHY,
+            router.accountHealthSnapshot(listOf("a")).single().state)
+    }
+
+    @Test fun `missing first account key still reaches a valid candidate`() = runTest {
+        val repository = FakeRepo(mapOf("alias" to listOf(candidate("a", 1), candidate("b", 2))),
+            mapOf("ch1" to channel("ch1")), mapOf("b" to "sk-b"))
+        val scripts = mapOf("b" to mutableListOf<ScriptedProvider.Script>(ScriptedProvider.Script.Ok("valid")))
+        val texts = stream(provider(repository, Router(), scripts)).toList()
+            .filterIsInstance<LLMStreamChunk.Text>().map { it.text }
+        assertEquals(listOf("valid"), texts)
     }
 }

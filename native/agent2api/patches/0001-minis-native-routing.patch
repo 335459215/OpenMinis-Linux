@@ -1,0 +1,323 @@
+diff --git a/desktop-tauri/src-tauri/server/src/server/api/chat.rs b/desktop-tauri/src-tauri/server/src/server/api/chat.rs
+index 957dfb7..44de666 100644
+--- a/desktop-tauri/src-tauri/server/src/server/api/chat.rs
++++ b/desktop-tauri/src-tauri/server/src/server/api/chat.rs
+@@ -69,7 +69,7 @@ use super::pipeline::{
+ /// POST /v1/chat/completions
+ pub async fn chat_completions(
+     State(state): State<ServerState>,
+-    headers: HeaderMap,
++    mut headers: HeaderMap,
+     // R9：中间件放进请求扩展的「命中 Key 的限制」。`Option` 是刻意的 ——
+     // 免鉴权模式、环境变量 Key、转发链路之外的管理调用都没有它，
+     // 而「取不到 = 不限制」正是本需求的语义（见 `core::key_scope` 模块头）。
+@@ -80,6 +80,23 @@ pub async fn chat_completions(
+     body: Bytes,
+ ) -> Response {
+     let scope = key_scope.map(|Extension(scope)| scope);
++    let bridge_token = super::minis_route::configured_token();
++    let native_target = match super::minis_route::extract(&mut headers, bridge_token.as_deref(), scope.as_ref()) {
++        Ok(target) => target,
++        Err(error) => return error.payload_response(),
++    };
++    // Only enabled, credentialed accounts belonging to this exact channel may execute.
++    if let Some(target) = &native_target {
++        if !state.store().accounts_for_provider(&target.channel).iter().any(|account|
++            account.get("id").and_then(Value::as_str) == Some(target.account.as_str())) {
++            return GatewayError::with_status(503, "native target account is unavailable")
++                .with_code("native_route_account").payload_response();
++        }
++    }
++    let scope = if let Some(target) = &native_target {
++        Some(scope.as_ref().and_then(|scope| scope.for_test_provider(&target.channel))
++            .unwrap_or_else(|| crate::server::core::key_scope::KeyScope::provider_only(&target.channel)))
++    } else { scope };
+     // 请求开始时刻（请求统计用）。放在最前面：它要覆盖 body 解析与选路的耗时
+     let started_at = logging::now_ms();
+     // 请求来源客户端（UA 识别，见 `core::client`）：在 headers 被 move 进转发层
+@@ -127,7 +144,18 @@ pub async fn chat_completions(
+     // 两边前后一致，见 client_reasoning_of 的说明）
+     let client_reasoning = pipeline::client_reasoning_of(&payload);
+     let compact_client = compact_routing::client_for_request(&request_source.behavior_client, &payload, RequestFormat::Chat);
+-    let requested_model = match super::request_prepare::resolve_client_model(&state, &mut payload, scope.as_ref(), compact_client).await {
++    let resolved_model = if native_target.is_some() {
++        // Minis owns public aliases; a native target sends the actual channel model name.
++        let model = model_field_text(&payload);
++        if model.is_empty() || model.len() > 512 {
++            Err(GatewayError::bad_request("native target model is required"))
++        } else if !crate::server::core::key_scope::allows_model(scope.as_ref(), &model) {
++            Err(GatewayError::with_status(403, "native target model is outside request scope"))
++        } else { Ok(model) }
++    } else {
++        super::request_prepare::resolve_client_model(&state, &mut payload, scope.as_ref(), compact_client).await
++    };
++    let requested_model = match resolved_model {
+         Ok(model) => model,
+         Err(error) => {
+             record_early_failure(
+@@ -153,7 +181,10 @@ pub async fn chat_completions(
+     // ⑤ 转发：请求体原样交给转发层（内容处理在每家 provider 发送前按作用范围
+     // 逐家判定，见 `core::upstream::payload` 的 `send_body`）；去重键取**客户端
+     // 原始请求体**的哈希，与「某一家是否被处理」无关。
+-    let dedupe_key = pipeline::sha256_hex(&body);
++    let dedupe_key = if let Some(target) = &native_target {
++        // Identical prompts routed to independent accounts must not share a dedupe result.
++        pipeline::sha256_hex(format!("{}:{}:{}", target.channel, target.account, pipeline::sha256_hex(&body)).as_bytes())
++    } else { pipeline::sha256_hex(&body) };
+     let telemetry = Arc::new(RequestTelemetry::with_id());
+     // 「进行中」行：模型解析已成功、转发即将开始 —— 先插一条 status=0 的明细，
+     // 让请求日志在响应还没跑完时就能看到这条请求（收尾时由 `record` 的 UPDATE
+@@ -199,7 +230,7 @@ pub async fn chat_completions(
+     // 自动续写的上下文（开关 `autoContinue` **默认关**）。关着时这里连一份 clone
+     // 都不做 —— `plan()` 先问开关，再决定要不要复制请求体/请求头/白名单。
+     // 判据、多轮拼接与用量合并口径都在 `core::upstream::continuation`。
+-    let continuation = continuation::plan().map(|max_rounds| Continuation {
++    let continuation = continuation::plan().filter(|_| native_target.is_none()).map(|max_rounds| Continuation {
+         service: state.upstream().clone(),
+         base_body: payload.clone(),
+         stream,
+@@ -220,10 +251,10 @@ pub async fn chat_completions(
+             // `resolve_model` 里判过（见那里的说明，两者分工不同）
+             allowed_providers: scope,
+             // 转发主链路不钉账号：谁承载由全局优先级队列决定
+-            pinned_account: None,
++            pinned_account: native_target.as_ref().map(|target| target.account.clone()),
+             // 关闭的模型对生产请求保持「模型已在网关中关闭」（`ignore_model_gate`
+             // 是模型测试的直达跳，见 `ForwardRequest` 的说明）
+-            ignore_model_gate: false,
++            ignore_model_gate: native_target.is_some(),
+             proxy_override: None,
+         })
+         .await;
+diff --git a/desktop-tauri/src-tauri/server/src/server/api/health.rs b/desktop-tauri/src-tauri/server/src/server/api/health.rs
+index 94b9461..4254c8b 100644
+--- a/desktop-tauri/src-tauri/server/src/server/api/health.rs
++++ b/desktop-tauri/src-tauri/server/src/server/api/health.rs
+@@ -45,7 +45,7 @@ pub async fn handle(State(state): State<ServerState>) -> Response {
+     // 探活方（Docker HEALTHCHECK / 反代）只看状态码与 status 字段，不受影响；
+     // 桌面壳与面板首屏不受影响 —— 那两种形态下闸门与 fail-closed 都不会开启。
+     if crate::server::access::panel_gate() || crate::server::access::v1_fail_closed() {
+-        return raw_json(json!({ "status": "ok" }));
++        return raw_json(json!({ "status": "ok", "nativeRoutingVersion": if super::minis_route::configured_token().is_some() { 1 } else { 0 } }));
+     }
+     let snapshot = config::current();
+     let summary = state.auth().get_config_summary();
+@@ -58,6 +58,7 @@ pub async fn handle(State(state): State<ServerState>) -> Response {
+     raw_json(json!({
+         "status": if healthy { "ok" } else { "degraded" },
+         "transport": "upstream-api",
++        "nativeRoutingVersion": if super::minis_route::configured_token().is_some() { 1 } else { 0 },
+         "product": "WorkBuddy",
+         "upstreamConfigured": healthy,
+         "upstreamBaseUrl": summary.get("baseUrl").cloned().unwrap_or(Value::Null),
+diff --git a/desktop-tauri/src-tauri/server/src/server/api/minis_route.rs b/desktop-tauri/src-tauri/server/src/server/api/minis_route.rs
+new file mode 100644
+index 0000000..d82fe97
+--- /dev/null
++++ b/desktop-tauri/src-tauri/server/src/server/api/minis_route.rs
+@@ -0,0 +1,72 @@
++//! Authenticated native Minis routing boundary. Never forwards private bridge headers upstream.
++use axum::http::HeaderMap;
++use crate::server::core::key_scope::KeyScope;
++use crate::server::errors::GatewayError;
++
++pub fn configured_token() -> Option<String> {
++    let loopback = std::env::var("AGENT2API_HOST").ok()
++        .and_then(|host| host.parse::<std::net::IpAddr>().ok()).is_some_and(|host| host.is_loopback());
++    if !loopback { return None; }
++    std::env::var("AGENT2API_MINIS_BRIDGE_TOKEN").ok().filter(|token| !token.is_empty())
++}
++
++pub struct NativeTarget { pub channel: String, pub account: String }
++
++pub fn extract(headers: &mut HeaderMap, expected: Option<&str>, scope: Option<&KeyScope>)
++    -> Result<Option<NativeTarget>, GatewayError> {
++    let requested = ["x-minis-channel", "x-minis-account", "x-minis-bridge-token"]
++        .iter().any(|name| headers.contains_key(*name));
++    if !requested { return Ok(None); }
++    let channel = headers.remove("x-minis-channel");
++    let account = headers.remove("x-minis-account");
++    let token = headers.remove("x-minis-bridge-token");
++    let value = |value: Option<&axum::http::HeaderValue>| value.and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
++    let token = value(token.as_ref());
++    let expected = expected.unwrap_or("");
++    let valid = !expected.is_empty() && token.len() == expected.len()
++        && token.bytes().zip(expected.bytes()).fold(0u8, |diff, (a,b)| diff | (a ^ b)) == 0;
++    if !valid { return Err(GatewayError::with_status(403, "native routing authentication failed").with_code("native_route_auth")); }
++    let channel = value(channel.as_ref());
++    let account = value(account.as_ref());
++    let valid_id = |id: &str| !id.is_empty() && id.len() <= 256 && id.bytes()
++        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b':'));
++    if !valid_id(&channel) || !valid_id(&account) {
++        return Err(GatewayError::bad_request("native routing requires a channel and account").with_code("native_route_target"));
++    }
++    if scope.is_some_and(|scope| !scope.allows_provider(&channel)) {
++        return Err(GatewayError::with_status(403, "native target is outside request scope").with_code("native_route_scope"));
++    }
++    Ok(Some(NativeTarget { channel, account }))
++}
++
++#[cfg(test)] mod tests {
++    use super::*;
++    fn headers() -> HeaderMap {
++        let mut h = HeaderMap::new();
++        h.insert("x-minis-channel", "channel-a".parse().unwrap());
++        h.insert("x-minis-account", "account-a".parse().unwrap());
++        h.insert("x-minis-bridge-token", "private-test-token".parse().unwrap());
++        h
++    }
++    #[test] fn authenticated_target_is_exact_and_private_headers_are_removed() {
++        let mut h = headers();
++        let t = extract(&mut h, Some("private-test-token"), None).unwrap().unwrap();
++        assert_eq!(t.channel, "channel-a"); assert_eq!(t.account, "account-a");
++        assert!(h.is_empty());
++    }
++    #[test] fn no_configured_bridge_or_wrong_token_fails_closed() {
++        assert!(extract(&mut headers(), None, None).is_err());
++        assert!(extract(&mut headers(), Some("wrong"), None).is_err());
++    }
++    #[test] fn a_partial_target_is_rejected_and_never_reinterpreted_as_global_routing() {
++        let mut h = headers(); h.remove("x-minis-account");
++        assert!(extract(&mut h, Some("private-test-token"), None).is_err());
++    }
++    #[test] fn ordinary_requests_are_unchanged() {
++        assert!(extract(&mut HeaderMap::new(), Some("private-test-token"), None).unwrap().is_none());
++    }
++    #[test] fn gateway_scope_cannot_be_widened_by_a_native_target() {
++        let scope = KeyScope::provider_only("other-channel");
++        assert!(extract(&mut headers(), Some("private-test-token"), Some(&scope)).is_err());
++    }
++}
+diff --git a/desktop-tauri/src-tauri/server/src/server/api/mod.rs b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
+index 68fd265..3b7a829 100644
+--- a/desktop-tauri/src-tauri/server/src/server/api/mod.rs
++++ b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
+@@ -179,3 +179,6 @@ pub mod zcode_version;
+ // 设置页「版本信息」：环境 / 版本 / 路径 / 开关状态的一次性读数
+ // （`GET /api/system-info`，见该文件模块头）
+ pub mod system_info;
++
++// Private APK routing contract; not a public management panel.
++pub mod minis_route;
+diff --git a/desktop-tauri/src-tauri/server/src/server/api/pipeline.rs b/desktop-tauri/src-tauri/server/src/server/api/pipeline.rs
+index 2423058..09abeb2 100644
+--- a/desktop-tauri/src-tauri/server/src/server/api/pipeline.rs
++++ b/desktop-tauri/src-tauri/server/src/server/api/pipeline.rs
+@@ -1239,6 +1239,10 @@ mod tests {
+             status: None,
+             start: None,
+             end: None,
++            api_key: None,
++            client: None,
++            completed_only: false,
++            production_only: false,
+         };
+         let page = stats.query_requests(&query);
+         let entries = page.get("entries").and_then(Value::as_array);
+diff --git a/desktop-tauri/src-tauri/server/src/server/core/cloud_sync/settings.rs b/desktop-tauri/src-tauri/server/src/server/core/cloud_sync/settings.rs
+index 7ca5273..20d06a2 100644
+--- a/desktop-tauri/src-tauri/server/src/server/core/cloud_sync/settings.rs
++++ b/desktop-tauri/src-tauri/server/src/server/core/cloud_sync/settings.rs
+@@ -464,6 +464,7 @@ mod tests {
+                 base_url: "https://dav.example.com/dav".to_string(),
+                 username: "u".to_string(),
+                 password: "x".to_string(),
++                user_agent: String::new(),
+             },
+             ..CloudSyncSettings::default()
+         };
+@@ -480,6 +481,7 @@ mod tests {
+                 base_url: "https://dav.example.com/dav".to_string(),
+                 username: "u".to_string(),
+                 password: "x".to_string(),
++                user_agent: String::new(),
+             },
+             ..CloudSyncSettings::default()
+         };
+diff --git a/desktop-tauri/src-tauri/server/src/server/core/upstream/provider_loop/tests.rs b/desktop-tauri/src-tauri/server/src/server/core/upstream/provider_loop/tests.rs
+index fc9cd5e..25505d0 100644
+--- a/desktop-tauri/src-tauri/server/src/server/core/upstream/provider_loop/tests.rs
++++ b/desktop-tauri/src-tauri/server/src/server/core/upstream/provider_loop/tests.rs
+@@ -332,8 +332,10 @@ async fn a_real_413_response_is_sent_once_and_handed_back() {
+         &transport,
+         &mut budget,
+         Some(&capture),
+-        &RequestTelemetry::new(),
++        &std::sync::Arc::new(RequestTelemetry::new()),
+         false,
++        None,
++        None,
+     )
+     .await;
+     task.abort();
+diff --git a/desktop-tauri/src-tauri/server/src/server/http.rs b/desktop-tauri/src-tauri/server/src/server/http.rs
+index 7b223b6..64dac0f 100644
+--- a/desktop-tauri/src-tauri/server/src/server/http.rs
++++ b/desktop-tauri/src-tauri/server/src/server/http.rs
+@@ -1173,6 +1173,29 @@ fn attach_cors(headers: &mut axum::http::HeaderMap) {
+ /// `/v1/models` 是独立的只读探针：不带 Key 可读取，携带 Key 时必须有效。
+ async fn require_api_key(mut request: Request, next: Next) -> Response {
+     let path = request.uri().path().to_string();
++    if path == "/v1/chat/completions" && request.headers().contains_key("x-minis-bridge-token") {
++        let token = api::minis_route::configured_token();
++        // A supplied API credential keeps its original scope even on this private transport.
++        let access = if request.headers().contains_key("authorization") || request.headers().contains_key("x-api-key") {
++            match api::model_access::authenticate(request.headers(), "") {
++                Ok(access) => Some(access), Err(error) => return error.payload_response(),
++            }
++        } else { None };
++        let mut private_headers = request.headers().clone();
++        let target = match api::minis_route::extract(&mut private_headers, token.as_deref(), access.as_ref().and_then(|a| a.scope.as_ref())) {
++            Ok(Some(target)) => target,
++            Ok(None) => return errors::unauthorized_response(),
++            Err(error) => return error.payload_response(),
++        };
++        request.extensions_mut().insert(crate::server::request_stats::ApiKeyIdentity {
++            source: "minis-native".to_string(), ..Default::default()
++        });
++        let narrowed = access.and_then(|access| access.scope)
++            .and_then(|scope| scope.for_test_provider(&target.channel))
++            .unwrap_or_else(|| crate::server::core::key_scope::KeyScope::provider_only(&target.channel));
++        crate::server::core::key_scope::attach(&mut request, narrowed);
++        return next.run(request).await;
++    }
+     if path.starts_with("/v1/") {
+         let access = match api::model_access::authenticate(request.headers(), "") {
+             Ok(access) => access,
+@@ -1515,3 +1538,36 @@ mod cors_tests {
+         );
+     }
+ }
++
++#[cfg(test)] mod minis_native_auth_tests {
++    use super::*;
++    use axum::body::Body;
++    use tower::ServiceExt;
++    struct RestoreEnv(Vec<(&'static str, Option<String>)>);
++    impl Drop for RestoreEnv {
++        fn drop(&mut self) { for (key,value) in &self.0 {
++            if let Some(value)=value { std::env::set_var(key,value); } else { std::env::remove_var(key); }
++        } }
++    }
++    #[tokio::test]
++    async fn minis_native_target_auth_is_enforced_at_the_production_middleware() {
++        let _restore=RestoreEnv(["AGENT2API_HOST","AGENT2API_MINIS_BRIDGE_TOKEN"].into_iter()
++            .map(|key|(key,std::env::var(key).ok())).collect());
++        std::env::set_var("AGENT2API_HOST","127.0.0.1");
++        std::env::set_var("AGENT2API_MINIS_BRIDGE_TOKEN","private-test-token");
++        let router=Router::new().route("/v1/chat/completions",post(|request:Request|async move {
++            let scope=request.extensions().get::<crate::server::core::key_scope::KeyScope>().unwrap();
++            assert!(scope.allows_provider("channel-a")); assert!(!scope.allows_provider("channel-b"));
++            StatusCode::NO_CONTENT
++        })).layer(middleware::from_fn(require_api_key));
++        for (token,account,want) in [("private-test-token","account-a",204),("wrong","account-a",403),("private-test-token","",400)] {
++            let response=router.clone().oneshot(Request::builder().method("POST").uri("/v1/chat/completions")
++                .header("x-minis-bridge-token",token).header("x-minis-channel","channel-a")
++                .header("x-minis-account",account).body(Body::empty()).unwrap()).await.unwrap();
++            assert_eq!(response.status().as_u16(),want);
++        }
++        let response=router.oneshot(Request::builder().method("POST").uri("/v1/chat/completions")
++            .body(Body::empty()).unwrap()).await.unwrap();
++        assert_eq!(response.status().as_u16(),401,"generic model requests must not inherit the private module capability");
++    }
++}

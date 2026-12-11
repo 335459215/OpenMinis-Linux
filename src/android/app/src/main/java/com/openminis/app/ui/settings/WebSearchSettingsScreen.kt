@@ -73,13 +73,15 @@ fun WebSearchSettingsScreen(onBack: () -> Unit) {
             // [GH#298] Master switch first: turning the tool off is the only
             // control that changes what the MODEL can see, so it outranks the
             // per-engine configuration below it.
-            SettingsSection(
-                header = stringResource(R.string.web_search_tool_section),
-                footer = stringResource(R.string.web_search_tool_section_footer),
-            ) {
+            // [T-no-echo-header] Header "工具" over one switch named
+            // "启用 web_search": the header names a category the row does not
+            // belong to and repeats nothing useful. The footer keeps its
+            // promise ("turning it off keeps the engines below") — that is
+            // not visible from the screen, so it rides the row's help.
+            SettingsSection {
                 SettingsSwitchRow(
                     title = stringResource(R.string.web_search_tool_enabled),
-                    helpText = stringResource(R.string.web_search_tool_enabled_sub),
+                    helpText = stringResource(R.string.web_search_tool_section_footer),
                     checked = toolEnabled,
                     onCheckedChange = {
                         toolEnabled = it
@@ -120,7 +122,6 @@ fun WebSearchSettingsScreen(onBack: () -> Unit) {
             SettingsSection(footer = stringResource(R.string.web_search_fallback_footer)) {
                 SettingsSwitchRow(
                     title = stringResource(R.string.web_search_fallback),
-                    helpText = stringResource(R.string.web_search_fallback_sub),
                     checked = fallback,
                     onCheckedChange = {
                         fallback = it
@@ -130,7 +131,6 @@ fun WebSearchSettingsScreen(onBack: () -> Unit) {
                 )
                 SettingsSwitchRow(
                     title = stringResource(R.string.web_search_keyless),
-                    helpText = stringResource(R.string.web_search_keyless_sub),
                     checked = keyless,
                     onCheckedChange = {
                         keyless = it

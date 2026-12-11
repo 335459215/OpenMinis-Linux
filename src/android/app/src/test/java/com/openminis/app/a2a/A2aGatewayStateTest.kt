@@ -9,6 +9,9 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.lang.reflect.Field
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -57,6 +60,38 @@ class A2aGatewayStateTest {
         assertFalse(A2aGateway.dropDeadHandle())
         assertFalse(A2aGateway.canRespawn())
         assertSame(process, processField.get(singleton))
+    }
+
+    @Test fun processLivenessIsNotHttpReadiness() {
+        processField.set(singleton, FakeProcess(alive = true))
+        probeField.setBoolean(singleton, false)
+        assertFalse("a live process without a successful health probe is not ready", A2aGateway.isRunningFast())
+        assertFalse("a healthy process handle is not itself a starting operation", A2aGateway.isStartingNow())
+    }
+
+    @Test fun stopDoesNotWaitForStartupHealthAndLateHealthCannotReviveIt() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val executor = Executors.newFixedThreadPool(2)
+        try {
+            val start = executor.submit<Result<Unit>> {
+                A2aGateway.ensureStarted(wantedContext(true)) {
+                    entered.countDown()
+                    check(release.await(3, TimeUnit.SECONDS))
+                    true
+                }
+            }
+            assertTrue(entered.await(1, TimeUnit.SECONDS))
+            val stop = executor.submit { A2aGateway.stop() }
+            // A slow health call must not own the lock used by the stop command.
+            stop.get(500, TimeUnit.MILLISECONDS)
+            release.countDown()
+            assertTrue("a stale successful probe must not complete a stopped start", start.get(1, TimeUnit.SECONDS).isFailure)
+            assertFalse(A2aGateway.isRunningFast())
+        } finally {
+            release.countDown()
+            executor.shutdownNow()
+        }
     }
 
     @Test fun automaticRecoveryDoesNotOverrideStopIntent() {

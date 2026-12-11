@@ -1,0 +1,36 @@
+{
+  "repository": "https://github.com/335459215/Agent2API",
+  "upstream_repository": "https://github.com/aimod-cc/Agent2API",
+  "revision": "a013366e4b700f85b43e31ca24ee4f4131e6d69c",
+  "version": "3.4.2",
+  "provider_protocol_tag": "v3.4.0",
+  "nativeRoutingVersion": 1,
+  "minSdk": 26,
+  "patch_sha256": "88a17181611d411c55fa8a951cec4ae3eb0e271aa05a2cf738faf49e8a4fb4dd",
+  "ndk": "29.0.14206865",
+  "ndk_linux_sha1": "87e2bb7e9be5d6a1c6cdf5ec40dd4e0c6d07c30b",
+  "target": "aarch64-linux-android",
+  "profile": {
+    "opt-level": "s",
+    "lto": false,
+    "codegen-units": 16,
+    "panic": "abort"
+  },
+  "binary_sha256": "45cca3a8e8a57f862fce30f9805c9c12e88a4dc844d4c7c602e6df2b2d669733",
+  "binary_bytes": 20016152,
+  "web_providers": {
+    "repository": "https://github.com/ProvidersPlugin/Agent2WebProviders",
+    "revision": "f35116c6c8734a166b0bb08c6f5e1f28422e2ebc",
+    "version": "3.4.3",
+    "target": "aarch64-linux-android",
+    "profile": {
+      "opt-level": "s",
+      "lto": false,
+      "codegen-units": 16,
+      "panic": "unwind"
+    },
+    "patch_sha256": "9f934df00d8923442204f632e593a2559d5f2380e66ad56ecde5665efa93964d",
+    "binary_sha256": "fb91b9c09b3a91ac6a978322c56586e16bc6d2d82fd2a84395ea9c88832b9757",
+    "binary_bytes": 4491048
+  }
+}

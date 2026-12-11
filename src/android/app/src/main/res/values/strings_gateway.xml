@@ -1,38 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="gw_title">Gateway</string>
-    <string name="gw_channels">Channels</string>
-    <string name="gw_accounts">Accounts</string>
     <string name="gw_mappings">Model mappings</string>
-    <string name="gw_add">Add</string>
-    <string name="gw_retry">Retry</string>
-    <string name="gw_no_channels">Create a channel before adding accounts or mappings.</string>
-    <string name="gw_empty_channels">No channels yet. Tap Add to create one.</string>
-    <string name="gw_empty_accounts">No accounts for this channel.</string>
-    <string name="gw_empty_mappings">No model mappings for this channel.</string>
-    <string name="gw_sort_order">Sort order</string>
-    <string name="gw_priority">Priority</string>
-    <string name="gw_max_concurrent">Maximum concurrency</string>
-    <string name="gw_key_prefix">Key ending in</string>
     <string name="gw_target">Target model</string>
     <string name="gw_alias">Public alias</string>
-    <string name="gw_retry_at">Retry at</string>
-    <string name="gw_health_healthy">Healthy</string>
-    <string name="gw_health_backoff">Backoff</string>
-    <string name="gw_health_cooldown">Cooldown</string>
-    <string name="gw_health_breaker">Breaker open</string>
-    <string name="gw_health_rate_limit">Rate-limited</string>
-    <string name="gw_add_channel">Add channel</string>
-    <string name="gw_edit_channel">Edit channel</string>
-    <string name="gw_add_account">Add account</string>
-    <string name="gw_edit_account">Edit account</string>
     <string name="gw_add_mapping">Add mapping</string>
-    <string name="gw_edit_mapping">Edit mapping</string>
-    <string name="gw_name">Name</string>
-    <string name="gw_protocol">Protocol</string>
-    <string name="gw_base_url">Base URL</string>
-    <string name="gw_api_key">API key</string>
-    <string name="gw_replace_key">Replace API key</string>
-    <string name="gw_key_privacy">The key is encrypted once and never shown again. Only its last four characters are stored for identification.</string>
     <string name="settings_group_connections">Connections &amp; credentials</string>
+
+    <!-- [T-gateway-routing-screen] The gateway page owns routing policy and the
+         fault-tolerance knobs. The channel/account/mapping tabs are gone: they
+         were a second place to hand-maintain upstreams, which contradicts the
+         "providers, plus one gateway" model. -->
+    <string name="gw_group_routing">Routing</string>
+    <string name="gw_group_failover">Sessions &amp; failover</string>
+    <string name="gw_default_strategy">Default strategy</string>
+    <string name="gw_strategy_smart_hint">Light asks go to the cheap member, heavy ones to the strong member</string>
+    <string name="gw_strategy_fallback_hint">Try in order; move on when one fails</string>
+    <string name="gw_strategy_load_balance_hint">Spread new conversations across members</string>
+    <string name="gw_strategy_round_robin_hint">Switch to the next member on every call</string>
+    <string name="gw_strategy_weighted_hint">Pick randomly, in proportion to weight</string>
+    <string name="gw_strategy_least_used_hint">Always send to the least-used member</string>
+    <string name="gw_strategy_quota_window_hint">The primary serves until its quota runs out, then the next member takes over until the window resets</string>
+    <string name="gw_sticky_title">Sticky sessions</string>
+    <string name="gw_sticky_subtitle">A conversation keeps the same member, re-picked every 5 minutes</string>
+    <string name="gw_cooldown_title">Cooldown</string>
+    <string name="gw_cooldown_subtitle">How long a rate-limited member is paused</string>
+    <string name="gw_backoff_title">Failure backoff</string>
+    <string name="gw_backoff_subtitle">Starts at 15 min, doubles each time, caps at 60 min</string>
+    <string name="gw_breaker_title">Circuit breaker</string>
+    <string name="gw_breaker_subtitle">Opens after 5 failures in a row, half-open after 60 s</string>
+    <string name="gw_first_token_title">First-token timeout</string>
+    <string name="gw_first_token_subtitle">Swap members when no first token arrives in time</string>
+    <string name="gw_seconds_value">%1$d s</string>
+    <string name="gw_not_set">Not set</string>
+    <string name="gw_seconds_unit">Seconds</string>
+    <string name="gw_cooldown_help">0 retries the same member immediately; 600 s (10 min) is the maximum.</string>
+    <string name="gw_first_token_help">Leave empty to keep the default: 45 s for chat, 90 s for reasoning.</string>
 </resources>

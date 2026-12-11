@@ -45,6 +45,92 @@ jobs:
           # Full history so the l10n diff against the PR base works.
           fetch-depth: 0
 
+      # [T-schema-drift] Hand-written migration DDL must agree with the
+      # exported Room schema: an index created by a migration but undeclared
+      # on the entity crashes RoomOpenHelper.onUpgrade — after the migration
+      # ran, taking down the whole app. SchemaMigrationDriftTest covers this
+      # inside the unit-test job above; this standalone replay gives a
+      # two-second local check with the same verdict before any gradle work.
+      - name: Migration DDL matches exported schema
+        run: python3 scripts/ci/check_schema_drift.py
+
+      - name: No new untranslated strings
+        if: github.event_name == 'pull_request'
+        run: |
+          python3 scripts/ci/check_new_untranslated.py \
+            "${{ github.event.pull_request.base.sha }}" \
+            "${{ github.sha }}"
+
+      # [T-string-refs] The gate above checks locale coverage for keys that
+      # exist in values/strings.xml; it is blind to the other direction — a key
+      # a Kotlin file references that nobody ever defined. That mismatch only
+      # surfaces in the Kotlin compile step, which is the slowest gate in this
+      # job; running this before setup/compile avoids spending a whole
+      # compile round to discover. Runs on every event (tree state, not diff).
+      - name: String resource references resolve
+        run: python3 scripts/ci/check_string_refs.py
+
+      # [T-ui-cjk-ratchet] The l10n gate only sees strings.xml. Freeze the
+      # existing hardcoded Chinese literals in ui/ and reject any new/growing
+      # file (25 files / 100 literals at adoption).
+      - name: No new hardcoded CJK in UI
+        run: python3 scripts/ci/check_cjk_literals.py
+
+      # [T-thinking-level-i18n] UI must not consume ThinkingLevel.displayName
+      # (hard-coded English — it shipped an English-only picker inside a
+      # Chinese UI); use ThinkingLevel.localizedName(context). Ratchet.
+      - name: ThinkingLevel displayName UI ratchet
+        run: python3 scripts/ci/check_thinking_displayname_ui.py
+
+      # [T-arch-ratchet] UI review report P2-2: oversized files are on a
+      # one-way diet. Baseline ceilings never rise; new files cap at 800
+      # lines. Runs on every event (tree state, not diff state).
+      - name: Architecture policy ratchet
+        run: python3 scripts/ci/check_architecture_policy.py
+
+      # [T-tool-execution-ledger] Structural ratchet: both execution lanes
+      # must route through ToolExecutionLedger.executeOnce BEFORE dispatching
+      # a side effect. #330 regressed on the spawn lane (awaitAll of
+      # executeRunSubAgent, then ledger.reuse()) which launched a second wave
+      # for a replayed call. Cheap tree-state check + Python state-machine
+      # replica; runs on every event so main pushes are covered too.
+      - name: Tool single-execution contract (both lanes)
+        run: python3 scripts/ci/check_tool_execution_contract.py
+
+      # [T-preanchor-dynamic-budget / T-tool-title-single-source GH#344]
+      # Structural ratchet: the corridor stays in one pure function (40k
+      # ceiling, 20% window, 8k floor) and every tool-card title flows
+      # through resolveToolTitle / displayToolTitle.
+      - name: preAnchor budget + tool title contract
+        run: python3 scripts/ci/check_tool_title_and_budget_contract.py
+
+      # [T-announced-tools-core] The plan board fragment told the model to
+      # "advance items with agent_plan" while agent_plan was long-tail, so the
+      # board the user watched could never move (and could never be created:
+      # only sub-agent dispatch filed entries). Same class of drift: cronjob /
+      # evolution / search_sessions / read_session announced by prompt
+      # fragments but absent from alwaysOn. A fragment that names a tool is an
+      # instruction — find_tools only helps a model that already suspects the
+      # tool exists. Runs on every event (tree state, not diff state).
+      - name: Announced tools are in the core schema
+        run: python3 scripts/ci/check_announced_tools.py
+
+      # [T-mcp-stdio-bridge] The stdio bridge exists twice on purpose: the
+      # source under scripts/mcp (what the suite drives) and the copy installed
+      # into the guest default mount (what a client actually spawns). Drift
+      # between them means a bridge nobody tested is the one clients run, so
+      # the gate runs the suite and then diffs the generated copies.
+      - name: MCP stdio bridge (tests + asset sync)
+        run: |
+          python3 scripts/mcp/test_minis_mcp_stdio.py
+          python3 scripts/mcp/sync_stdio_to_assets.py --check
+
+      - name: Pinned native channel runtime
+        run: python3 scripts/ci/check_native_runtime.py
+
+      - name: Native runtime source boundary
+        run: python3 scripts/tests/test_build_agent2api_android.py
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
@@ -192,83 +278,3 @@ jobs:
         env:
           ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
         run: ./gradlew :app:testReleaseUnitTest --parallel --stacktrace
-
-      # [T-schema-drift] Hand-written migration DDL must agree with the
-      # exported Room schema: an index created by a migration but undeclared
-      # on the entity crashes RoomOpenHelper.onUpgrade — after the migration
-      # ran, taking down the whole app. SchemaMigrationDriftTest covers this
-      # inside the unit-test job above; this standalone replay gives a
-      # two-second local check with the same verdict before any gradle work.
-      - name: Migration DDL matches exported schema
-        run: python3 scripts/ci/check_schema_drift.py
-
-      - name: No new untranslated strings
-        if: github.event_name == 'pull_request'
-        run: |
-          python3 scripts/ci/check_new_untranslated.py \
-            "${{ github.event.pull_request.base.sha }}" \
-            "${{ github.sha }}"
-
-      # [T-string-refs] The gate above checks locale coverage for keys that
-      # exist in values/strings.xml; it is blind to the other direction — a key
-      # a Kotlin file references that nobody ever defined. That mismatch only
-      # surfaces in the Kotlin compile step, which is the slowest gate in this
-      # job and runs before every cheap one, so a renamed key costs a whole
-      # compile round to discover. Runs on every event (tree state, not diff).
-      - name: String resource references resolve
-        run: python3 scripts/ci/check_string_refs.py
-
-      # [T-ui-cjk-ratchet] The l10n gate only sees strings.xml. Freeze the
-      # existing hardcoded Chinese literals in ui/ and reject any new/growing
-      # file (25 files / 100 literals at adoption).
-      - name: No new hardcoded CJK in UI
-        run: python3 scripts/ci/check_cjk_literals.py
-
-      # [T-thinking-level-i18n] UI must not consume ThinkingLevel.displayName
-      # (hard-coded English — it shipped an English-only picker inside a
-      # Chinese UI); use ThinkingLevel.localizedName(context). Ratchet.
-      - name: ThinkingLevel displayName UI ratchet
-        run: python3 scripts/ci/check_thinking_displayname_ui.py
-
-      # [T-arch-ratchet] UI review report P2-2: oversized files are on a
-      # one-way diet. Baseline ceilings never rise; new files cap at 800
-      # lines. Runs on every event (tree state, not diff state).
-      - name: Architecture policy ratchet
-        run: python3 scripts/ci/check_architecture_policy.py
-
-      # [T-tool-execution-ledger] Structural ratchet: both execution lanes
-      # must route through ToolExecutionLedger.executeOnce BEFORE dispatching
-      # a side effect. #330 regressed on the spawn lane (awaitAll of
-      # executeRunSubAgent, then ledger.reuse()) which launched a second wave
-      # for a replayed call. Cheap tree-state check + Python state-machine
-      # replica; runs on every event so main pushes are covered too.
-      - name: Tool single-execution contract (both lanes)
-        run: python3 scripts/ci/check_tool_execution_contract.py
-
-      # [T-preanchor-dynamic-budget / T-tool-title-single-source GH#344]
-      # Structural ratchet: the corridor stays in one pure function (40k
-      # ceiling, 20% window, 8k floor) and every tool-card title flows
-      # through resolveToolTitle / displayToolTitle.
-      - name: preAnchor budget + tool title contract
-        run: python3 scripts/ci/check_tool_title_and_budget_contract.py
-
-      # [T-announced-tools-core] The plan board fragment told the model to
-      # "advance items with agent_plan" while agent_plan was long-tail, so the
-      # board the user watched could never move (and could never be created:
-      # only sub-agent dispatch filed entries). Same class of drift: cronjob /
-      # evolution / search_sessions / read_session announced by prompt
-      # fragments but absent from alwaysOn. A fragment that names a tool is an
-      # instruction — find_tools only helps a model that already suspects the
-      # tool exists. Runs on every event (tree state, not diff state).
-      - name: Announced tools are in the core schema
-        run: python3 scripts/ci/check_announced_tools.py
-
-      # [T-mcp-stdio-bridge] The stdio bridge exists twice on purpose: the
-      # source under scripts/mcp (what the suite drives) and the copy installed
-      # into the guest default mount (what a client actually spawns). Drift
-      # between them means a bridge nobody tested is the one clients run, so
-      # the gate runs the suite and then diffs the generated copies.
-      - name: MCP stdio bridge (tests + asset sync)
-        run: |
-          python3 scripts/mcp/test_minis_mcp_stdio.py
-          python3 scripts/mcp/sync_stdio_to_assets.py --check

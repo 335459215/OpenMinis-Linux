@@ -2,6 +2,7 @@ package com.openminis.app.data.repository
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.openminis.app.provider.ProviderKeyGate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,6 +30,12 @@ class MultiAgentSettingsRepository(context: Context) {
         ),
     )
     val maxConcurrent: StateFlow<Int> = _maxConcurrent.asStateFlow()
+
+    init {
+        // MinisApp constructs this repository at startup. Prime the HTTP gate
+        // synchronously from persisted prefs before publishing the repository.
+        ProviderKeyGate.setMaxConcurrent(_maxConcurrent.value)
+    }
 
     /**
      * [MultiAgentSettings.INVOKE_MODE_EFFICIENT] lets the coordinator decide
@@ -86,6 +93,8 @@ class MultiAgentSettingsRepository(context: Context) {
     fun setMaxConcurrent(value: Int) {
         val clamped = MultiAgentSettings.clampConcurrent(value)
         prefs.edit().putInt(KEY_MAX_CONCURRENT, clamped).apply()
+        // Resize live buckets in place; never swap semaphores under requests.
+        ProviderKeyGate.setMaxConcurrent(clamped)
         _maxConcurrent.value = clamped
         val resized = MultiAgentSettings.resizeSlots(_selectedModelEntryIds.value, clamped)
         if (resized != _selectedModelEntryIds.value) writeSelectedIds(resized)
@@ -230,8 +239,8 @@ object MultiAgentSettings {
     const val DEFAULT_INVOKE_MODE = INVOKE_MODE_EFFICIENT
 
     const val MIN_CONCURRENT = 1
-    const val MAX_CONCURRENT = 8
-    const val DEFAULT_CONCURRENT = 3
+    const val MAX_CONCURRENT = ProviderKeyGate.MAX_PERMITS
+    const val DEFAULT_CONCURRENT = ProviderKeyGate.DEFAULT_PERMITS
     const val MIN_SUBAGENT_TURNS = 1
     const val MAX_SUBAGENT_TURNS = 60
     const val DEFAULT_SUBAGENT_TURNS = 60

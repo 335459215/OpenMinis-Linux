@@ -11,9 +11,8 @@ object A2aPrefs {
     private const val KEY_FLOATING = "floating_bubble"
     private const val KEY_KEEP_ALIVE = "keep_alive"
     private const val KEY_GATEWAY_WANTED = "gateway_wanted"
-    private const val KEY_PROVIDER_SYNC = "provider_sync"
-    private const val KEY_PROVIDER_SYNCED_AT = "provider_synced_at"
     private const val KEY_PANEL_ADMIN_PASSWORD = "panel_admin_password"
+    private const val KEY_ROUTING_BRIDGE_TOKEN = "native_routing_token"
 
     /** 内嵌面板的本地管理员账号；密码由 App 首次启动时随机生成并保存在私有目录。 */
     const val PANEL_ADMIN_USER = "minis-local"
@@ -53,28 +52,6 @@ object A2aPrefs {
     }
 
     /**
-     * 是否把本机网关注册成 Minis 的 AI 服务商。默认开启。
-     *
-     * 关掉它只影响「自动注册」，不会删掉已经建好的实例 —— 用户手动删过
-     * 实例之后不应该被下次启动又加回来，所以这里同时记录上次同步时间，
-     * 由调用方决定是否重试。
-     */
-    fun providerSyncEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_PROVIDER_SYNC, true)
-
-    fun setProviderSyncEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_PROVIDER_SYNC, enabled).apply()
-    }
-
-    /** 上次成功把网关注册/刷新进服务商列表的时间（毫秒）。0 表示从未成功。 */
-    fun providerSyncedAt(context: Context): Long =
-        prefs(context).getLong(KEY_PROVIDER_SYNCED_AT, 0L)
-
-    fun setProviderSynced(context: Context, at: Long) {
-        prefs(context).edit().putLong(KEY_PROVIDER_SYNCED_AT, at).apply()
-    }
-
-    /**
      * 本地面板管理员的固定密码。
      *
      * 手机壳直接打开 `/m`，不应该让用户看到网页端的管理员注册/登录页。
@@ -89,6 +66,16 @@ object A2aPrefs {
         SecureRandom().nextBytes(random)
         val generated = random.joinToString("") { String.format(Locale.US, "%02x", it) }
         p.edit().putString(KEY_PANEL_ADMIN_PASSWORD, generated).commit()
+        return generated
+    }
+
+    /** Private localhost execution capability; never a relay key or a value shown in the UI. */
+    @Synchronized fun routingBridgeToken(context: Context): String {
+        val p = prefs(context)
+        p.getString(KEY_ROUTING_BRIDGE_TOKEN, null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val bytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val generated = bytes.joinToString("") { String.format(Locale.US, "%02x", it) }
+        check(p.edit().putString(KEY_ROUTING_BRIDGE_TOKEN, generated).commit()) { "cannot persist native routing token" }
         return generated
     }
 }

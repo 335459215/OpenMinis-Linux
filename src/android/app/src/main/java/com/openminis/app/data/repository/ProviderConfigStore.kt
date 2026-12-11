@@ -11,10 +11,6 @@ import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.model.VoiceProviderTemplate
 import com.openminis.app.data.model.isVoiceTemplateSeedShape
 import com.openminis.app.util.Digest
-import com.openminis.app.provider.BuiltinFreeLane
-import com.openminis.app.provider.BuiltinFreeLanes
-import com.openminis.app.provider.FreeLaneHealth
-import com.openminis.app.provider.FreeLaneManifest
 import com.openminis.app.provider.thinking.ThinkingRuleResolver
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -402,12 +398,13 @@ internal class ProviderConfigStore(
      * Removes the provider rows of built-in lanes this build no longer ships
      * ([BuiltinLaneRetirement]), and reclaims what those lanes left on disk.
      *
-     * Why a boot pass and not a one-off script: the descriptor leaves
-     * [BuiltinFreeLanes.ALL] with the code, so an install that used such a lane
-     * keeps a provider row pointed at a loopback port nothing binds — every
-     * refresh fails, the model picker offers models that cannot answer, and the
-     * only way out is deleting it by hand. The row is recognised by id only,
-     * because everything else about the lane is already gone.
+     * Why a boot pass and not a one-off script: the lane descriptor leaves
+     * the code with the lane itself ([T-free-lanes-removed]), so an install
+     * that used such a lane keeps a provider row pointed at a host nothing
+     * answers — every refresh fails, the model picker offers models that
+     * cannot answer, and the only way out is deleting it by hand. The row is
+     * recognised by id only, because everything else about the lane is
+     * already gone.
      *
      * The removal goes through [ProviderRepository.removeInstance] rather than
      * hand-rolled list surgery: that call already carries the full cleanup
@@ -415,12 +412,10 @@ internal class ProviderConfigStore(
      * credentials, OAuth tokens, the voice-shadow flag, the last-used pointer,
      * thinking rules). A second implementation is how those bugs come back.
      */
-    internal fun purgeRetiredBuiltInLanes(
-        activeInstanceIds: Set<String> = BuiltinFreeLanes.ALL_INSTANCE_IDS,
-    ) {
+    internal fun purgeRetiredBuiltInLanes() {
         val doomed = synchronized(repo.configLock) {
             if (!repo.ensureConfigLoaded()) return@synchronized emptyList()
-            BuiltinLaneRetirement.instancesToPurge(repo.workingCopy(), activeInstanceIds)
+            BuiltinLaneRetirement.instancesToPurge(repo.workingCopy())
         }
         doomed.forEach { runCatching { repo.removeInstance(it) } }
         purgeRetiredBuiltInLaneFiles()
@@ -448,70 +443,6 @@ internal class ProviderConfigStore(
                 legacy.edit().clear().apply()
             }
         }
-    }
-
-    /**
-     * Seeds every built-in keyless free lane on launch — the compiled-in set
-     * plus whatever the manifest ([FreeLaneManifest]) synthesises. A lane
-     * introduced or dropped by the manifest is therefore a data change, not a
-     * release.
-     *
-     * Credentials live outside the config, so each seeded lane's key is written
-     * here, not by the bootstrap. A lane the user deleted on purpose carries a
-     * tombstone and stays gone - [restoreBuiltInFreeLane] is the way back. A
-     * user-built provider at the same host with a real key is never touched.
-     */
-    internal fun seedBuiltInFreeLanes() = synchronized(repo.configLock) {
-        if (!repo._configLoaded.value) return@synchronized
-        val manifest = FreeLaneManifest.load(context)
-        val lanes = BuiltinFreeLanes.fromManifest(manifest.entries)
-        // The active set is what retirement vetoes against. It must reflect a
-        // manifest that actually ruled — when the remote copy failed to parse,
-        // the persisted snapshot keeps manifest lanes alive; when it parsed,
-        // lanes it dropped leave the set and retire on this very purge.
-        val activeIds = lanes.map { it.instanceId }.toSet() +
-            if (!manifest.remoteOk) FreeLaneManifest.loadActiveIds(context) else emptySet()
-        // Retirement first, seeding second: a build that dropped a lane must
-        // delete its stale row before the seed pass decides what is missing.
-        purgeRetiredBuiltInLanes(activeIds)
-        // Health scopes for manifest lanes so a restart never scrubs their
-        // evidence as "a lane nothing ships any more".
-        FreeLaneHealth.registerLanes(lanes.map { it.lane.id }.toSet())
-        val config = repo.workingCopy()
-        val seeded = FreeLaneBootstrap.ensureSeeded(config, lanes) { loadApiKey(it) }
-        FreeLaneManifest.saveActiveIds(context, activeIds)
-        if (seeded.isEmpty()) return@synchronized
-        repo.saveConfig(config)
-        seeded.forEach { if (it.apiKey.isNotEmpty()) saveApiKey(it.instanceId, it.apiKey) }
-    }
-
-    /**
-     * Persists a refreshed manifest (only when it parses) and re-runs the seed
-     * pass so a lane the refresh introduces is live without a restart, and a
-     * lane it drops retires on the next boot. Returns true when the payload was
-     * accepted; a refused payload changes nothing at all.
-     */
-    internal fun installRefreshedFreeLaneManifest(json: String): Boolean = synchronized(repo.configLock) {
-        if (!FreeLaneManifest.saveRefreshed(context, json)) return@synchronized false
-        seedBuiltInFreeLanes()
-        true
-    }
-
-    /**
-     * Recovery channel for the built-in free lane: clears the user's deletion
-     * tombstone, re-seeds the instance under its original id, and drops the
-     * model-level tombstones recorded against it. Returns true when the config
-     * changed, which is the caller's cue to refresh the catalogue.
-     */
-    internal fun restoreBuiltInFreeLane(builtin: BuiltinFreeLane): Boolean = synchronized(repo.configLock) {
-        // [Wave3-fix-1] Refused in the main-thread cold-start window: report
-        // "not restored" instead of runBlocking the load.
-        if (!repo.ensureConfigLoaded()) return@synchronized false
-        val config = repo.workingCopy()
-        val done = FreeLaneBootstrap.restore(config, builtin) { loadApiKey(it) } ?: return@synchronized false
-        repo.saveConfig(config)
-        if (done.apiKey.isNotEmpty()) saveApiKey(done.instanceId, done.apiKey)
-        true
     }
 
     /**
@@ -749,32 +680,13 @@ internal class ProviderConfigStore(
         return usableApiKey(instance)?.let { it to -1 }
     }
 
-    /**
-     * [T-credential-pool-x] Error-path cooldown: park the key this instance
-     * last served with (per [ProviderCredentialPool.lastPick]) and, when the
-     * instance declares a [com.openminis.app.data.model.ProviderInstance.quotaGroupId],
-     * the SAME slot of every sibling instance in that group — a sibling is
-     * known to be out of quota / revoked too, so routing to it would burn a
-     * request that fails the same way.
-     */
-    fun markCredentialCooled(instanceId: String, error: com.openminis.app.data.model.LLMError) {
+    /** Park only the credential fingerprint frozen by this request's actual provider. */
+    fun markCredentialCooled(instanceId: String, fingerprint: String, error: com.openminis.app.data.model.LLMError) {
         val coolFor = credentialCooldownFor(error) ?: return
-        val lastIndex = credentialPool.lastPick(instanceId) ?: return
-        // [T-credential-cooldown-by-content] The instance that served the
-        // failing request is cooled by KEY CONTENT — a delete/reorder between
-        // the pick and the error can no longer hand the cooldown to a healthy
-        // neighbour.
-        val pickedKey = credentialPool.keys(instanceId).getOrNull(lastIndex)
-            ?: return
-        credentialPool.markCooled(instanceId, pickedKey, System.currentTimeMillis() + coolFor)
-        val instance = repo.instance(instanceId) ?: return
-        val quotaGroup = instance.quotaGroupId?.takeIf { it.isNotBlank() } ?: return
-        for (other in repo.config.value.instances) {
-            if (other.id == instanceId) continue
-            if (other.quotaGroupId != quotaGroup) continue
-            // Sibling pools hold a DIFFERENT key set — the positional slot is
-            // the documented approximation here (markCooledByIndex).
-            credentialPool.markCooledByIndex(other.id, lastIndex, System.currentTimeMillis() + coolFor)
-        }
+        credentialPool.markCooledFingerprint(instanceId, fingerprint, System.currentTimeMillis() + coolFor)
+        // Sibling pools are not the same accounts merely because their list indexes match.
+        // Cross-instance cooldown requires an explicit shared quota-account identity.
     }
+    fun credentialCooldownUntil(instanceId: String, fingerprint: String): Long =
+        credentialPool.cooldownUntil(instanceId, fingerprint)
 }

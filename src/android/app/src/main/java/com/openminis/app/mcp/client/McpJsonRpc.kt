@@ -127,11 +127,17 @@ object McpJsonRpc {
      * before the tool call completes. Non-SSE content types return null (the
      * caller falls back to the whole-body [extractResponse]).
      */
-    fun extractResponseStreaming(body: java.io.BufferedReader, contentType: String, wantId: Int): JSONObject? {
+    fun extractResponseStreaming(
+        body: java.io.BufferedReader,
+        contentType: String,
+        wantId: Int,
+        onNotification: ((JSONObject) -> Unit)? = null,
+    ): JSONObject? {
         if (!contentType.contains("text/event-stream", ignoreCase = true)) return null
         for (payload in ssePayloads(body)) {
             val obj = runCatching { NonFiniteJson.parse(payload) }.getOrNull() ?: continue
             if (isReplyFor(obj, wantId)) return obj
+            if (!obj.has("id")) onNotification?.invoke(obj)
         }
         return null
     }
@@ -292,6 +298,10 @@ interface McpClient {
 
     /** `tools/call` — raw result object (content array + isError). */
     fun callTool(tool: String, arguments: JSONObject): JSONObject
+
+    /** Transport-aware request options; legacy implementations retain their blocking API. */
+    fun callTool(tool: String, arguments: JSONObject, options: McpRequestOptions?): JSONObject =
+        callTool(tool, arguments)
 
     /**
      * [T-mcp-protocol-surface] `resources/list` — raw resource objects.

@@ -1,100 +1,96 @@
 package com.openminis.app.gateway.catalog
 
+import com.openminis.app.data.model.LLMModel
 import com.openminis.app.gateway.router.RouteCandidate
-import com.openminis.app.gateway.store.ChannelEntity
 import com.openminis.app.gateway.store.GatewayRepository
+import com.openminis.app.provider.DeclaredCapabilities
+import org.json.JSONObject
 
-/**
- * [G-P3] 网关目录：把所有 enabled 渠道的 models + mappings 合并成一张
- * 按 alias 聚合的虚拟目录 —— 一个 `GatewayModel` 就是一个对外模型名，
- * 它的 [GatewayModel.candidates] 是该名字背后的全部路由候选（跨渠道、
- * 每渠道的全部 enabled 账号），供 failover 循环逐个换号。
- *
- * 「同名去重保留 channelOrder 小的渠道」（上游 §4.4 语义）作用于**目录
- * 展示语义**：决定一个 alias 的默认归属渠道（displayName/能力等将来取
- * 自该渠道的声明）；但候选全集**不去重**——failover 需要每一双能接手的
- * 手（上游 catalog 聚合同样保留全部渠道）。所以这里的实现是：候选全集
- * 按 `repository.candidatesFor(alias)` 原样保留，`primaryChannelId` 取
- * 候选中 channelOrder 最小者的渠道。
- */
+/** A public model route references independent channels; it never merges their configuration or accounts. */
 data class GatewayModel(
-    /** 对外别名 —— UI 模型选择器里展示的名字。 */
     val alias: String,
-    /** primary channel（channelOrder 最小）的上游真名。 */
+    /** Representative target for legacy display only; execution always uses a candidate. */
     val wireModel: String,
-    /** 候选全集（跨渠道、含每渠道全部 enabled 账号），failover 用。 */
     val candidates: List<RouteCandidate>,
-    /** 同名去重后保留的主渠道 id（channelOrder 最小者）。 */
     val primaryChannelId: String,
 )
 
-/**
- * 目录装配：suspend 读 repository（Room），纯 JVM 无 Android 依赖，
- * UI/测试可直接调用。聚合规则：
- *
- * 1. 遍历 enabled 渠道的 enabled 映射（跨渠道 alias 可重名）；
- * 2. 每个 alias 的候选经 [GatewayRepository.candidatesFor] 拼装
- *    （四表 enabled join、脏映射跳过 —— 规则见其文档）；
- * 3. alias 相同的映射合成一个 [GatewayModel]，主渠道取 channelOrder
- *    最小者（稳定：同 channelOrder 时按 channelId 字典序）。
- */
 object ModelCatalog {
-
+    /** All names and target references come from one coherent Room snapshot. */
     suspend fun models(repository: GatewayRepository): List<GatewayModel> {
-        val channels: List<ChannelEntity> = repository.channels().filter { it.enabled == 1 }
-        if (channels.isEmpty()) return emptyList()
+        val snapshot = repository.catalogData()
+        return snapshot.mappings.asSequence().filter { it.enabled == 1 }
+            .map { it.alias }.distinct().sorted().mapNotNull { alias ->
+                val candidates = repository.candidatesFrom(snapshot, alias)
+                val representative = candidates.minWithOrNull(
+                    compareBy<RouteCandidate>({ it.channelOrder }, { it.channelId }, { it.accountId }))
+                    ?: return@mapNotNull null
+                GatewayModel(alias, representative.wireModel, candidates, representative.channelId)
+            }.toList()
+    }
+}
 
-        // alias → (primary 映射来源渠道, 候选全集)。候选由 repository 拼，
-        // 这里只做「同 alias 跨渠道聚合 + 主渠道挑选」。
-        val byAlias = LinkedHashMap<String, MutableList<RouteCandidate>>()
-        val primaryByAlias = HashMap<String, PrimaryPick>()
-
-        for (channel in channels) {
-            val mappings = repository.mappingsForChannel(channel.id).filter { it.enabled == 1 }
-            if (mappings.isEmpty()) continue
-            // 渠道模型表必须声明映射 target，脏映射在 candidatesFor 已跳过；
-            // 目录这边同口径再校验一次，保证 alias 只在真有可用候选时出现。
-            val modelIds = repository.modelsForChannel(channel.id)
-                .filter { it.enabled == 1 }
-                .mapTo(HashSet()) { it.modelId }
-            for (mapping in mappings) {
-                if (mapping.target !in modelIds) continue
-                val candidates = repository.candidatesFor(mapping.alias)
-                if (candidates.isEmpty()) continue
-                val list = byAlias.getOrPut(mapping.alias) { ArrayList() }
-                // 同渠道同 alias 的映射在目录里只聚合一次（id = channelId:alias
-                // 已保证渠道内唯一；多渠道重名是预期路径）。
-                if (list.none { it.channelId == channel.id }) {
-                    list.addAll(candidates.filter { it.channelId == channel.id })
-                }
-                val pick = PrimaryPick(channel.sortOrder, channel.id, mapping.target)
-                val current = primaryByAlias[mapping.alias]
-                if (current == null || pick < current) primaryByAlias[mapping.alias] = pick
-            }
+/**
+ * [T-model-catalog-capabilities] Publishing an alias used to produce a bare
+ * `LLMModel(id, displayName, provider = "gateway")` — every module channel's
+ * model then read as text-only in the aggregated model list, regardless of what
+ * the channel actually declared. The channel's own capability JSON sits on each
+ * RouteCandidate, so the published entry can carry the union of what the
+ * candidate set allows.
+ *
+ * Union, not intersection: the aggregated row answers "what can I ask for under
+ * this name", and the gateway routes to a candidate that can serve it. Per-request
+ * gating stays where it is — GatewayCandidatePolicy rejects a concrete candidate
+ * that denies the capability.
+ *
+ * Absent keys stay absent (null), never false: gateway capability JSON is sparse,
+ * and a missing flag means "not declared", which must not be shown as a denial.
+ *
+ * [T-model-capability-union] The list is built by DeclaredCapabilities so this
+ * row, the routing facade's merged row and the settings model list all spell and
+ * order a modality the same way. It used to sort alphabetically here and lowercase
+ * elsewhere (without stripping the `_input` suffix the provider APIs use), so the
+ * same model could read `["text","image","pdf"]` on one screen and `["text","pdf"]`
+ * on another.
+ */
+fun GatewayModel.toLLMModel(): LLMModel {
+    var modalities: Set<String>? = null
+    var reasoning = false
+    for (candidate in candidates) {
+        if (candidate.reasoning.isNotBlank()) reasoning = true
+        val flags = runCatching { JSONObject(candidate.capabilitiesJson.ifBlank { "{}" }) }.getOrNull() ?: continue
+        if (flags.booleanTrue("reasoning", "thinking")) reasoning = true
+        val declared = flags.stringList("inputModalities", "input_modalities")
+        if (declared != null) {
+            modalities = (modalities ?: emptySet()) + declared
+        } else if (flags.booleanTrue("vision", "images", "image_input")) {
+            modalities = (modalities ?: emptySet()) + "image"
         }
-
-        return byAlias.map { (alias, candidates) ->
-            val primary = primaryByAlias[alias]
-            GatewayModel(
-                alias = alias,
-                wireModel = primary?.target ?: candidates.first().wireModel,
-                candidates = candidates,
-                primaryChannelId = primary?.channelId ?: candidates.first().channelId,
-            )
-        }.sortedBy { it.alias }
     }
+    // Text is always implied, so it leads; anything the channel named follows in
+    // reading order. Null (nothing declared anywhere) stays null rather than
+    // collapsing to text-only, which would read as a denial.
+    val ordered = modalities?.let { DeclaredCapabilities.orderedModalities(it + "text") }
+    return LLMModel(
+        id = alias,
+        displayName = alias,
+        provider = "gateway",
+        supportsReasoning = if (reasoning) true else null,
+        inputModalities = ordered,
+    )
+}
 
-    /** 主渠道挑选键：channelOrder 小者胜，同序按 channelId 稳定。 */
-    private data class PrimaryPick(
-        val channelOrder: Int,
-        val channelId: String,
-        val target: String,
-    ) : Comparable<PrimaryPick> {
-        override fun compareTo(other: PrimaryPick): Int = compareValuesBy(
-            this,
-            other,
-            { it.channelOrder },
-            { it.channelId },
-        )
+private fun JSONObject.booleanTrue(vararg keys: String): Boolean = keys.any { key ->
+    has(key) && !isNull(key) && get(key) is Boolean && getBoolean(key)
+}
+
+private fun JSONObject.stringList(vararg keys: String): List<String>? {
+    for (key in keys) {
+        if (!has(key) || isNull(key)) continue
+        val array = optJSONArray(key) ?: continue
+        return (0 until array.length()).mapNotNull { index ->
+            array.optString(index).takeIf { it.isNotBlank() }
+        }
     }
+    return null
 }

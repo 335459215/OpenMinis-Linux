@@ -1,6 +1,7 @@
 package com.openminis.app.ui.theme
 
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.Article
@@ -10,6 +11,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.outlined.AltRoute
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Article
@@ -105,6 +107,7 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.ManageSearch
@@ -247,6 +250,7 @@ import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.ManageSearch
@@ -322,7 +326,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
  * 有对应条目（M3IconsTest 抽样把关）。
  */
 private val iconPairs: List<Pair<ImageVector, ImageVector>> = listOf(
-    Icons.AutoMirrored.Filled.ArrowBack to Icons.AutoMirrored.Outlined.ArrowBack,
+    // [T-provider-list-module-marker] The module-channel row marks itself with a
+    // login glyph — that mark is the only thing that tells a channel signed into
+    // with an SMS code / token / cookie apart from one holding an API key.
+    Icons.AutoMirrored.Filled.Login to Icons.AutoMirrored.Outlined.Login,
+    Icons.AutoMirrored.Filled.AltRoute to Icons.AutoMirrored.Outlined.AltRoute,
+ Icons.AutoMirrored.Filled.ArrowBack to Icons.AutoMirrored.Outlined.ArrowBack,
     Icons.AutoMirrored.Filled.ArrowForward to Icons.AutoMirrored.Outlined.ArrowForward,
     Icons.AutoMirrored.Filled.Article to Icons.AutoMirrored.Outlined.Article,
     Icons.AutoMirrored.Filled.InsertDriveFile to Icons.AutoMirrored.Outlined.InsertDriveFile,

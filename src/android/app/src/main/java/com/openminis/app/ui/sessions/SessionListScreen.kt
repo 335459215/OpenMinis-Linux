@@ -93,7 +93,7 @@ import android.content.Intent
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material3.DropdownMenu
+import com.openminis.app.ui.components.MinisMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Surface
 import com.openminis.app.ui.components.MinisAlertDialog
@@ -105,7 +105,7 @@ import com.openminis.app.ui.components.MinisTextButton
 import com.openminis.app.ui.components.SectionDesign
 import com.openminis.app.ui.components.SectionTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -117,10 +117,10 @@ import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Text
 import com.openminis.app.ui.components.MinisCenterTopBar
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
@@ -537,6 +537,27 @@ fun SessionListScreen(
         onNewChat(id)
     }
 
+    // [T-android-fab-new-chat] The FAB is the app's primary action, so it now
+    // starts a CONVERSATION. It previously ran "new workspace folder" — same
+    // one-tap position, but the action that makes the app useful on a cold
+    // start is a chat, not a folder. The code had already half-admitted this:
+    // the icon was CreateNewFolder while the action was "new chat", and the
+    // fix there made the action match the icon. That resolved the mismatch in
+    // the wrong direction — the product decision is the other way round, so
+    // icon and action both become "new chat".
+    //
+    // Creating a folder moves to the 工作区 section header: it is an action ON
+    // that section, and moving it there is what frees the FAB to be about the
+    // list as a whole. Held here rather than in the FAB row because the header
+    // and the dialog live in this scope.
+    val onStartNewChat: () -> Unit = {
+        scope.launch {
+            val sessionId = viewModel.createNewWorkspaceSession()
+            if (sessionId != null) onNewChatGuarded(sessionId)
+        }
+    }
+    var showNewFolderDialog by remember { mutableStateOf(false) }
+
     var showDeleteDialog by remember { mutableStateOf(false) }
     var deleteTargetId by remember { mutableStateOf<String?>(null) }
     // [#35] Archived footer expand state (session-scoped, not persisted).
@@ -784,11 +805,23 @@ fun SessionListScreen(
         },
         // Folder action and active search are hosted above the content edge.
     ) { padding ->
+        // [T-glass-content-under-topbar] 只吃底栏的 inset，顶栏那一段不再把内容
+        // 往下推。原因是玻璃：Haze 模糊的是「内容层」，而内容层被 .padding(top)
+        // 挡在顶栏下沿之外，顶栏背后永远只有一层纯 background —— 无论把透明度
+        // 调到多低、模糊半径调到多大，屏幕上都还是一块浅灰色块，用户说「完全
+        // 没有做到他们那种轻巧、灵动」就是这个。效果图里第一行会话是滑到顶栏
+        // 底下、被玻璃糊住的。顶栏高度改由 LazyColumn 的 contentPadding 承担，
+        // 第一行仍然从顶栏下沿开始，只是滚动时会穿到玻璃后面。
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding),
+                .padding(bottom = padding.calculateBottomPadding()),
         ) {
+            // [T-glass-content-under-topbar] 顶栏高度从 Scaffold inset 改成列表
+            // 自己的 contentPadding：内容层因此铺满整个屏幕，第一行会话在滚动
+            // 时会穿到顶栏玻璃后面被糊住 —— 这是效果图里玻璃能被「看见」的唯一
+            // 来源。不滚动时第一行仍然正好落在顶栏下沿。
+            val topInset = padding.calculateTopPadding()
             // Main content; sessions.isEmpty() is true until Room delivers — [T-android-sessionlist-snapshot-restore] snapshot reveals it.
             var loadTimedOut by remember { mutableStateOf(false) }
             LaunchedEffect(Unit) {
@@ -800,7 +833,10 @@ fun SessionListScreen(
                     // Transient stall fallback — spin while we wait for the
                     // Room emission. Not a permanent state.
                     Box(
-                        modifier = Modifier.fillMaxSize(),
+                        // [T-glass-content-under-topbar] 这几支不是列表，没有
+                        // contentPadding，顶栏的高度要自己补回来，否则转圈会被
+                        // 玻璃糊住。
+                        modifier = Modifier.fillMaxSize().padding(top = topInset),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -818,7 +854,10 @@ fun SessionListScreen(
                 if (sessions.isEmpty() && archivedSessions.isEmpty()) {
                     if (isSearchActive && searchQuery.isNotBlank()) {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            // [T-glass-content-under-topbar] 同上：这层现在从
+                            // 窗口顶部起，不补 topInset 的话「没有结果」会偏上、
+                            // 半句压在玻璃里。
+                            modifier = Modifier.fillMaxSize().padding(top = topInset),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -839,6 +878,7 @@ fun SessionListScreen(
                         OnboardingLanding(
                             hasProviders = hasProviders,
                             hasGroups = hasGroups,
+                            topInset = topInset,
                             onAddProvider = onAddProviderClick,
                             onSelectModels = onSelectModelsClick,
                             onStartConversation = {
@@ -855,8 +895,14 @@ fun SessionListScreen(
                         // the new-session autoscroll effect above can drive it.
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        // Leave space for bottom FAB row
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp),
+                        // Leave space for bottom FAB row. Top is the top-bar
+                        // height (see [T-glass-content-under-topbar]): the list
+                        // now starts at the very top of the window so its rows
+                        // pass under the glass bar while scrolling.
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            top = topInset,
+                            bottom = 96.dp,
+                        ),
                     ) {
                         // T25: search reuses the grouped rendering —
                         // displayedSessions is already VM-filtered.
@@ -924,7 +970,17 @@ fun SessionListScreen(
                                     onPinToggle = { viewModel.togglePin(it) },
                                     onEditRequest = { editSession = it },
                                     onExportRequest = { s, fmt ->
-                                        exportSession(context, s, chatRepository, scope, fmt)
+                                        // [T-sessionlist-onboarding-split] Export moved to
+                                        // SessionListOnboarding.kt; identity only (no Room
+                                        // entity crosses file boundaries).
+                                        exportSession(
+                                            context = context,
+                                            sessionId = s.id,
+                                            sessionTitle = s.title,
+                                            chatRepository = chatRepository,
+                                            scope = scope,
+                                            format = fmt,
+                                        )
                                     },
                                     onRegenerateTitle = { viewModel.regenerateTitle(it) },
                                     onDuplicate = { viewModel.duplicateSession(it) },
@@ -976,7 +1032,28 @@ fun SessionListScreen(
 
                         if (folderBlocks.isNotEmpty()) {
                             item(key = "header_groups") {
-                                SectionHeader(title = stringResource(R.string.group_section_header))
+                                // [T-android-fab-new-chat] "New folder" lives on
+                                // the 工作区 header now: the FAB starts a
+                                // conversation, and creating a folder is an
+                                // action on THIS section rather than on the
+                                // whole list. Icon-only, matching the FAB it
+                                // replaced — no text button appears.
+                                SectionHeader(
+                                    title = stringResource(R.string.group_section_header),
+                                    action = {
+                                        IconButton(
+                                            onClick = { showNewFolderDialog = true },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = m3Icon(Icons.Outlined.CreateNewFolder),
+                                                contentDescription = stringResource(R.string.sessionlist_fab_new_folder),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    },
+                                )
                             }
                             folderBlocks.forEach { block ->
                                 // [T-wave-e-group-visual] Hoisted once per
@@ -1147,15 +1224,10 @@ fun SessionListScreen(
                 // CTA. T46: stay visible while search is active even on an
                 // empty result set, so the query stays editable.
                 SessionFolderAndSearchRow(
-                    isDark = isDark,
                     isSearchActive = isSearchActive,
                     searchQuery = searchQuery,
                     isSearching = isSearching,
-                    onCreateFolder = { name, description ->
-                        scope.launch {
-                            viewModel.createWorkspaceFolder(name, description)
-                        }
-                    },
+                    onStartNewChat = onStartNewChat,
                     onNewChatWithGroup = { groupId ->
                         scope.launch {
                             val sessionId = viewModel.createNewWorkspaceSession(groupId = groupId)
@@ -1182,6 +1254,19 @@ fun SessionListScreen(
             viewModel = viewModel,
             onOpenSession = { branchTreeSession = null; onSessionClick(it) },
             onDismiss = { branchTreeSession = null },
+        )
+    }
+    // [T-android-fab-new-chat] New-folder dialog, promoted out of the FAB row
+    // along with the action itself: the entry point is now the 工作区 header.
+    // Hosted here so the header and dialog share one state holder.
+    if (showNewFolderDialog) {
+        NewFolderDialog(
+            isDark = isDark,
+            onDismiss = { showNewFolderDialog = false },
+            onCreate = { name, description ->
+                showNewFolderDialog = false
+                scope.launch { viewModel.createWorkspaceFolder(name, description) }
+            },
         )
     }
     // Single delete confirmation
@@ -1237,7 +1322,7 @@ fun SessionListScreen(
         // text fields, and MinisAlertDialog is a title/text/buttons component.
         // Widening it for a single caller would push layout complexity into
         // every other dialog in the app.
-        androidx.compose.material3.AlertDialog(
+        com.openminis.app.ui.glass.GlassAlertDialog(
             onDismissRequest = { folderToRename = null },
             title = { Text(stringResource(R.string.group_rename)) },
             text = {
@@ -1320,8 +1405,10 @@ fun SessionListScreen(
         // without the user reopening it. displayedSessions observes the DB.
         val liveSession = sessions.firstOrNull { it.id == session.id } ?: session
         SessionEditSheet(
-            session = session,
-            liveSession = liveSession,
+            title = session.title,
+            category = session.category,
+            liveTitle = liveSession.title,
+            liveCategory = liveSession.category,
             isRegenerating = session.id in regeneratingIds,
             onRegenerate = { viewModel.regenerateTitle(session.id) },
             onDismiss = { editSession = null },
@@ -1353,11 +1440,14 @@ fun SessionListScreen(
 
 @Composable
 private fun SessionFolderAndSearchRow(
-    isDark: Boolean,
     isSearchActive: Boolean,
     searchQuery: String,
     isSearching: Boolean,
-    onCreateFolder: (String, String?) -> Unit,
+    // [T-android-fab-new-chat] The FAB now starts a conversation instead of
+    // asking for a folder name, so the row no longer owns the folder dialog —
+    // it only needs the callback. The dialog (and its isDark) moved up to the
+    // screen, where the 工作区 header can open it.
+    onStartNewChat: () -> Unit,
     onNewChatWithGroup: (String) -> Unit,
     modelGroups: List<com.openminis.app.data.model.ModelGroup>,
     onSearchQueryChange: (String) -> Unit,
@@ -1385,13 +1475,12 @@ private fun SessionFolderAndSearchRow(
     }
 
     var showGroupMenu by remember { mutableStateOf(false) }
-    var showNewFolderDialog by remember { mutableStateOf(false) }
     val topGroups = remember(modelGroups) { modelGroups.take(10) }
 
     val chatFab: @Composable () -> Unit = {
         Box {
             FloatingActionButton(
-                onClick = { showNewFolderDialog = true },
+                onClick = onStartNewChat,
                 shape = CircleShape,
                 containerColor = minisFabColor(),
                 modifier = Modifier
@@ -1403,7 +1492,7 @@ private fun SessionFolderAndSearchRow(
                     // circular voice button in ChatComposerWidgets.
                     .clip(CircleShape)
                     .combinedClickable(
-                        onClick = { showNewFolderDialog = true },
+                        onClick = onStartNewChat,
                         onLongClick = {
                             if (topGroups.isNotEmpty()) showGroupMenu = true
                         },
@@ -1411,11 +1500,13 @@ private fun SessionFolderAndSearchRow(
                     .shadow(8.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.2f)),
                 elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
             ) {
-                // The icon was ALREADY CreateNewFolder while the action was
-                // "new chat". Making the action match the icon is the fix.
+                // [T-android-fab-new-chat] AddComment, not CreateNewFolder:
+                // a speech bubble with a plus is the universal Compose glyph for
+                // "compose", and it is the same icon the folder menu already
+                // uses for "New Chat in Group" — one glyph, one meaning.
                 Icon(
-                    Icons.Outlined.CreateNewFolder,
-                    contentDescription = stringResource(R.string.sessionlist_fab_new_folder),
+                    Icons.Outlined.AddComment,
+                    contentDescription = stringResource(R.string.new_chat),
                     tint = minisFabContentColor(),
                     modifier = Modifier.size(24.dp),
                 )
@@ -1435,17 +1526,6 @@ private fun SessionFolderAndSearchRow(
                     )
                 }
             }
-        }
-
-        if (showNewFolderDialog) {
-            NewFolderDialog(
-                isDark = isDark,
-                onDismiss = { showNewFolderDialog = false },
-                onCreate = { name, description ->
-                    showNewFolderDialog = false
-                    onCreateFolder(name, description)
-                },
-            )
         }
     }
 
@@ -1540,7 +1620,14 @@ private fun SessionFolderAndSearchRow(
 // unless the three call sites agree on one visual spec.
 
 @Composable
-private fun SectionHeader(title: String) {
+private fun SectionHeader(
+    title: String,
+    // [T-android-fab-new-chat] Optional header-level action. Added for 工作区:
+    // "new folder" belongs to that section, not to the screen-wide FAB (which
+    // now starts a conversation). Null everywhere else, so every other header
+    // renders exactly as before.
+    action: (@Composable () -> Unit)? = null,
+) {
     // T172: title may now be a localized string, so compare against the
     // localized "Pinned" rather than the hardcoded enum label.
     val isPinned = title == stringResource(R.string.sessionlist_section_pinned)
@@ -1568,6 +1655,10 @@ private fun SectionHeader(title: String) {
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (action != null) {
+            Spacer(modifier = Modifier.weight(1f))
+            action()
+        }
     }
 }
 
@@ -2638,397 +2729,9 @@ private fun DialogTextFieldFrame(content: @Composable () -> Unit) {
     }
 }
 
-// ─── Onboarding Landing (iOS-style 3-step setup) ───────────────────────────
-
-@Composable
-private fun OnboardingLanding(
-    hasProviders: Boolean,
-    hasGroups: Boolean,
-    onAddProvider: () -> Unit,
-    onSelectModels: () -> Unit,
-    onStartConversation: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            // Bottom padding ≈ top-bar height so the content visually centers
-            // relative to the whole screen, not just the Scaffold inner area.
-            .padding(horizontal = 32.dp)
-            .padding(bottom = 64.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Default.AutoAwesome,
-            contentDescription = null,
-            modifier = Modifier.size(56.dp),
-            tint = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        Text(
-            text = stringResource(R.string.sessionlist_welcome_title),
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.sessionlist_welcome_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(Modifier.height(32.dp))
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            SetupStepCard(
-                number = 1,
-                title = stringResource(R.string.sessionlist_welcome_step1_title),
-                subtitle = if (hasProviders) {
-                    stringResource(R.string.sessionlist_welcome_step_done)
-                } else {
-                    stringResource(R.string.sessionlist_welcome_step1_subtitle)
-                },
-                isDone = hasProviders,
-                isLocked = false,
-                onClick = { if (!hasProviders) onAddProvider() },
-            )
-
-            SetupStepCard(
-                number = 2,
-                title = stringResource(R.string.sessionlist_welcome_step2_title),
-                subtitle = when {
-                    hasGroups -> stringResource(R.string.sessionlist_welcome_step_done)
-                    hasProviders -> stringResource(R.string.sessionlist_welcome_step2_subtitle)
-                    else -> stringResource(R.string.sessionlist_welcome_step2_locked)
-                },
-                isDone = hasGroups,
-                isLocked = !hasProviders,
-                onClick = { if (hasProviders && !hasGroups) onSelectModels() },
-            )
-
-            SetupStepCard(
-                number = 3,
-                title = stringResource(R.string.sessionlist_welcome_step3_title),
-                subtitle = if (hasGroups) {
-                    stringResource(R.string.sessionlist_welcome_step3_subtitle)
-                } else {
-                    stringResource(R.string.sessionlist_welcome_step3_locked)
-                },
-                isDone = false,
-                isLocked = !hasGroups,
-                onClick = { if (hasGroups) onStartConversation() },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SetupStepCard(
-    number: Int,
-    title: String,
-    subtitle: String,
-    isDone: Boolean,
-    isLocked: Boolean,
-    onClick: () -> Unit,
-) {
-    val isEnabled = !isDone && !isLocked
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(12.dp),
-            )
-            .clickable(enabled = isEnabled, onClick = onClick)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(32.dp)
-                .background(
-                    color = if (isDone) CategoryPalette.Success else MaterialTheme.colorScheme.primary,
-                    shape = CircleShape,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isDone) {
-                Icon(
-                    imageVector = m3Icon(Icons.Default.Check),
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-            } else {
-                Text(
-                    text = "$number",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-        }
-
-        Column(
-            modifier = Modifier.weight(1f).height(56.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant
-                else MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        if (!isDone && isEnabled) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            )
-        }
-    }
-}
-
-// ─── Edit Title & Category Sheet (matching iOS SessionEditSheet) ──────────
-
-private val allCategories = listOf(
-    "Code", "Writing", "Research", "Analysis",
-    "Creative", "Chat", "Math", "Translation",
-    "Health", "Finance", "Travel", "Education",
-    "Design", "Productivity", "Support", "Other",
-)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-internal fun SessionEditSheet(
-    session: ChatSessionEntity,
-    onDismiss: () -> Unit,
-    onSave: (title: String, category: String?) -> Unit,
-    // [T-android-sessionedit-regenerate-button] Regenerate-Title support,
-    // matching iOS SessionEditSheet. `liveSession` is the DB-backed row that
-    // updates when regeneration writes a new title/category; `isRegenerating`
-    // drives the button's loading/disabled state; `onRegenerate` reuses the
-    // existing SessionListViewModel.regenerateTitle logic. Defaults make the
-    // button a no-op when a caller doesn't wire them up.
-    liveSession: ChatSessionEntity = session,
-    isRegenerating: Boolean = false,
-    onRegenerate: () -> Unit = {},
-) {
-    var title by remember { mutableStateOf(session.title ?: "") }
-    var selectedCategory by remember { mutableStateOf(session.category) }
-
-    // [T-android-sessionedit-regenerate-button] When a regeneration run writes a
-    // new title/category to the DB, `liveSession` updates — mirror those values
-    // into the sheet's local edit state so the Title field and Category grid
-    // refresh in place (iOS reads the fresh ChatStore session on completion).
-    LaunchedEffect(liveSession.title, liveSession.category) {
-        liveSession.title?.let { title = it }
-        selectedCategory = liveSession.category
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp)
-                .navigationBarsPadding(),
-        ) {
-            // Title bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                MinisTextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "Edit Session",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.weight(1f))
-                MinisTextButton(
-                    onClick = { onSave(title.ifBlank { "New Chat" }, selectedCategory) },
-                ) { Text(stringResource(R.string.save)) }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Title field
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it },
-                label = { Text(stringResource(R.string.label_title)) },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-            )
-
-            Spacer(Modifier.height(20.dp))
-
-            Text(
-                "Category",
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-
-            // Category grid (4 columns, matching iOS LazyVGrid)
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.height(240.dp),
-            ) {
-                // Keyed by the (unique) category name so a selection change
-                // rebinds the affected cells instead of recomposing the whole
-                // grid from index 0.
-                items(allCategories, key = { it }) { cat ->
-                    val isSelected = selectedCategory?.equals(cat, ignoreCase = true) == true
-                    val style = categoryStyle(cat.lowercase())
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) monetIconTint(style.color).copy(alpha = 0.2f)
-                                else MaterialTheme.colorScheme.surfaceContainerHigh
-                            )
-                            .clickable {
-                                selectedCategory = if (isSelected) null else cat.lowercase()
-                            }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = style.icon,
-                                contentDescription = null,
-                                tint = monetIconTint(style.color),
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                cat,
-                                fontSize = 11.sp,
-                                color = if (isSelected) monetIconTint(style.color)
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            // [T-android-sessionedit-regenerate-button] Regenerate Title —
-            // matches iOS SessionEditSheet's dedicated section below Category.
-            // Reuses SessionListViewModel.regenerateTitle; shows a spinner and
-            // disables while running (regeneratingIds) to prevent double taps.
-            MinisOutlinedButton(
-                onClick = onRegenerate,
-                enabled = !isRegenerating,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                if (isRegenerating) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(16.dp),
-                        strokeWidth = 2.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.sessionlist_regenerating_title))
-                } else {
-                    Icon(
-                        m3Icon(Icons.Default.Refresh),
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.sessionlist_regenerate_title))
-                }
-            }
-        }
-    }
-}
-
-// ─── Export Session ────────────────────────────────────────────────────────
-
 /**
- * Long-chat export (T-export-optimize b443b54d, iOS sister c9d1087d).
- *
- * Pre-fix: this loaded every [MessageEntity] for the session at once,
- * built the whole JSON / TXT payload in memory, and shoved it into
- * [Intent.EXTRA_TEXT]. Hundreds of messages caused jank, "ghost" frames
- * and OOM crashes — see linked feedback.
- *
- * Now: hand off to [com.openminis.app.share.ChatExporter] which paginates
- * (50 rows / batch) on [kotlinx.coroutines.Dispatchers.IO], streams to a
- * staging file under `cacheDir/export-staging/`, then zips into
- * `cacheDir/shared/` and hands the resulting [android.net.Uri] to the
- * share sheet as a real file attachment. Peak memory stays bounded by
- * batch size regardless of session length.
- */
-private fun exportSession(
-    context: Context,
-    session: ChatSessionEntity,
-    chatRepository: ChatRepository,
-    scope: kotlinx.coroutines.CoroutineScope,
-    format: String,
-) {
-    scope.launch {
-        try {
-            val (uri, _) = com.openminis.app.share.ChatExporter.exportToZip(
-                context = context,
-                session = session,
-                repository = chatRepository,
-                format = format,
-            )
-            shareZip(context, uri, session.title ?: "Conversation")
-        } catch (t: Throwable) {
-            android.widget.Toast.makeText(
-                context,
-                context.getString(R.string.export_progress_failed),
-                android.widget.Toast.LENGTH_LONG,
-            ).show()
-        }
-    }
-}
-
-private fun shareZip(context: Context, uri: android.net.Uri, subject: String) {
-    val intent = Intent(Intent.ACTION_SEND).apply {
-        type = "application/zip"
-        putExtra(Intent.EXTRA_SUBJECT, subject)
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    val chooser = Intent.createChooser(
-        intent,
-        context.getString(R.string.sessionlist_export),
-    ).apply { addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-    context.startActivity(chooser)
-}
-
-/**
- * Name + optional description for a new workspace folder.
- *
- * A folder is not just a label — [ChatRepository.createFolder] creates the
- * project directory on disk and every session filed into it mounts that
- * directory, so the name is the only thing the user gets to choose here and
- * the dialog keeps it to exactly that.
+ * Name + optional description for a new workspace folder. A folder is not
+ * just a label — [ChatRepository.createFolder] creates the project directory
+ * on disk and every session filed into it mounts that directory, so the name
+ * is the only thing the user chooses and the dialog keeps it to exactly that.
  */

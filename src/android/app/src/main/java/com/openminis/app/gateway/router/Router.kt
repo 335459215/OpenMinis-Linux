@@ -49,12 +49,52 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
     // ── 在途计数（acquire/release 维护；plan 过滤并发满）─────────
     private val inFlight = HashMap<String, Int>()
 
-    /**
-     * markSuccess 时的绑定目标：[plan] 记下本次会话键，成功的那条候选绑上去。
-     * 上游是在转发成功处调 sticky_bind（provider_loop.rs 751-756）；本仓把
-     * 「哪个会话键」放在 Router 里记，调用方按「plan → markSuccess」成对使用。
-     */
-    private var pendingStickyKey: String? = null
+    private var nextToken = 0L
+    private val leases = HashMap<Long, RouteLease>()
+
+    /** Selection and capacity reservation are one operation. No IO runs under this monitor. */
+    @Synchronized
+    fun tryAcquire(
+        stickyKey: String?,
+        candidates: List<RouteCandidate>,
+        tried: Set<String> = emptySet(),
+    ): RouteLease? {
+        val now = clock()
+        val executable = candidates.filter { candidate ->
+            val circuit = breaker[candidate.accountId]
+            circuit == null || (circuit.openUntil <= now &&
+                (circuit.openUntil <= 0 || (inFlight[candidate.accountId] ?: 0) == 0))
+        }
+        val candidate = plan(stickyKey.orEmpty(), executable, tried = tried).firstOrNull() ?: return null
+        acquire(candidate.accountId)
+        return RouteLease(++nextToken, candidate, stickyKey?.takeIf { it.isNotBlank() })
+            .also { leases[it.token] = it }
+    }
+
+    /** Finishes exactly this attempt. Repeated completion/release is harmless. */
+    @Synchronized
+    fun markSuccess(lease: RouteLease) {
+        if (leases[lease.token] !== lease) return
+        leases.remove(lease.token)
+        release(lease.candidate.accountId)
+        markSuccess(lease.candidate, lease.stickyKey)
+    }
+
+    @Synchronized
+    fun markFailure(lease: RouteLease, verdict: UpstreamVerdict) {
+        if (leases[lease.token] !== lease) return
+        leases.remove(lease.token)
+        release(lease.candidate.accountId)
+        markFailure(lease.candidate, verdict)
+    }
+
+    /** Cancellation/configuration teardown releases capacity without punishing an account. */
+    @Synchronized
+    fun release(lease: RouteLease) {
+        if (leases[lease.token] !== lease) return
+        leases.remove(lease.token)
+        release(lease.candidate.accountId)
+    }
 
     // ── plan：选路（纯读 + 粘性续期）──────────────────────────────
 
@@ -75,6 +115,7 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
      *    时才轮到它试一次，且按「冷却最早到期」优先（rotate.rs
      *    earliest_limit_reset_at 687-698 的偏好：优先选最可能马上恢复的）。
      */
+    @Synchronized
     fun plan(
         aliasKey: String,
         candidates: List<RouteCandidate>,
@@ -82,7 +123,6 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
         tried: Set<String> = emptySet(),
     ): List<RouteCandidate> {
         val now = clock()
-        pendingStickyKey = aliasKey
 
         // 粘性命中 + 滑动续期（route_sticky.rs lookup:45-59：命中即刷新
         // last_seen，TTL 因此按「最近一次往来」滑动）。
@@ -128,11 +168,13 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
     // ── 并发席位 ────────────────────────────────────────────────
 
     /** 占一个并发席位。P3 的 failover 循环在开始打这个账号前调用。 */
+    @Synchronized
     fun acquire(accountId: String) {
         inFlight[accountId] = (inFlight[accountId] ?: 0) + 1
     }
 
     /** 还一个并发席位（acquire 的逆操作，floor 0 防呆）。 */
+    @Synchronized
     fun release(accountId: String) {
         val current = inFlight[accountId] ?: 0
         if (current <= 1) inFlight.remove(accountId) else inFlight[accountId] = current - 1
@@ -163,6 +205,7 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
      * - [UpstreamVerdict.Fatal]：不可恢复，不罚账号（上游 Fatal 不调
      *   backoff_mark / breaker_failure）。
      */
+    @Synchronized
     fun markFailure(candidate: RouteCandidate, verdict: UpstreamVerdict) {
         val now = clock()
         when (verdict) {
@@ -186,7 +229,8 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
      * （provider_loop.rs 1398-1401 的 backoff_clear/sink_clear/breaker_success
      * 三连，与 751-756 的 sticky_bind）。
      */
-    fun markSuccess(candidate: RouteCandidate) {
+    @Synchronized
+    fun markSuccess(candidate: RouteCandidate, stickyKey: String? = null) {
         val now = clock()
         backoff.remove(candidate.accountId)
         sink.remove(candidate.accountId)
@@ -195,18 +239,23 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
         // 粘性绑定：本次 plan 记下的会话键绑到真正成功的那条候选上。上游在
         // 转发成功处调 sticky_bind；失败顺延后成功的往往不是队首那条 ——
         // 绑实际答话的账号，下轮才接得上。
-        val key = pendingStickyKey
-        if (!key.isNullOrEmpty()) bindSticky(key, candidate.accountId, now)
+        if (!stickyKey.isNullOrEmpty()) bindSticky(stickyKey, candidate.accountId, now)
     }
 
-    /** Auto 档粘性 TTL（上游 StickyMode::Auto → ttl_ms 5min）。 */
-    fun stickyTtlMs(): Long = RouteParams.STICKY_TTL_MS
+    /**
+     * Auto 档粘性 TTL（上游 StickyMode::Auto → ttl_ms 5min）。
+     *
+     * [T-gateway-routing-screen] 默认仍是上游那 5 分钟，但改由 [RouteTuning]
+     * 提供 —— 网关页的「会话粘连」开关与时长是用户可调的。
+     */
+    fun stickyTtlMs(): Long = RouteTuning.stickyTtlMs
 
     /**
      * 只读账号健康快照，不改变路由表与选路状态。
      * 多状态共存时熔断 > 退避 > 限额冷却 > 垫底；过期状态等同健康。
      * 同一账号多个模型的冷却取最晚恢复时刻。
      */
+    @Synchronized
     fun accountHealthSnapshot(
         accountIds: Collection<String>,
         nowMs: Long = clock(),
@@ -242,7 +291,9 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
      * 一次更短的 429 不该把窗口缩短）。
      */
     private fun markRateLimited(candidate: RouteCandidate, resetAtMs: Long?, now: Long) {
-        val reset = resetAtMs ?: (now + RouteParams.RATE_LIMIT_DEFAULT_MS)
+        // [T-gateway-routing-screen] 缺省冷却时长用户可调（网关页「冷却时长」）；
+        // 上游给了 Retry-After 仍然优先 —— 它精确到这一刻。
+        val reset = resetAtMs ?: (now + RouteTuning.cooldownMs)
         val perAccount = rateLimits.getOrPut(candidate.accountId) { HashMap() }
         val existing = perAccount[candidate.wireModel] ?: 0L
         // 只在过期或更晚时写入；0 占位条目顺带清掉。
@@ -255,6 +306,13 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
     private fun backoffMark(accountId: String, now: Long): Long {
         val entry = backoff.getOrPut(accountId) { BackoffEntry(0, 0) }
         entry.strikes += 1
+        // [T-gateway-routing-screen] 网关页可以把退避整个关掉：那样每次失败只
+        // 记一笔 strikes，不产生休息窗口 —— 适合「上游只是偶尔抖动、宁可立刻
+        // 重试也别静默等 15 分钟」的场景。
+        if (!RouteTuning.backoffEnabled) {
+            entry.until = 0L
+            return 0L
+        }
         val factor = 1L shl (entry.strikes - 1).coerceAtMost(3)
         entry.until = now + minOf(RouteParams.BACKOFF_BASE_MS * factor, RouteParams.BACKOFF_MAX_MS)
         return entry.until
@@ -271,6 +329,10 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
         val wasOpen = entry.openUntil > now
         entry.failures += 1
         entry.halfOpenSuccesses = 0
+        // [T-gateway-routing-screen] 网关页可关熔断。关闭后 failures 照常累计
+        // （成功时清零），但永不产出 openUntil —— 也就是说这个账号不会因为连续
+        // 失败被整段拉黑，只会按退避排到队尾。
+        if (!RouteTuning.breakerEnabled) return false
         if (!wasOpen && entry.failures >= RouteParams.BREAKER_THRESHOLD) {
             entry.openUntil = now + RouteParams.BREAKER_TIMEOUT_MS
             return true
@@ -317,8 +379,11 @@ class Router(private val clock: () -> Long = System::currentTimeMillis) {
      */
     private fun lookupSticky(key: String, now: Long): String? {
         if (key.isEmpty()) return null
+        // [T-gateway-routing-screen] 网关页可以关掉粘性：那样每条请求都重新
+        // 按策略挑成员，不再有「同一会话固定走同一账号」这层约束。
+        if (!RouteTuning.stickyEnabled) return null
         val entry = sticky[key] ?: return null
-        if (now - entry.lastSeen > RouteParams.STICKY_TTL_MS) {
+        if (now - entry.lastSeen > RouteTuning.stickyTtlMs) {
             sticky.remove(key)
             return null
         }

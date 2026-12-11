@@ -1,6 +1,7 @@
 package com.openminis.app.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
@@ -31,11 +32,10 @@ fun MinisSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(MinisDesign.Radius.md)
-    val colors = CardDefaults.cardColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-    )
-    val border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    val body: @Composable ColumnScope.() -> Unit = {
+    com.openminis.app.ui.glass.GlassSurface(
+        modifier = modifier.then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape,
+    ) {
         Column(Modifier.padding(MinisDesign.Space.md)) {
             header?.invoke()
             if (header != null) Spacer(Modifier.height(MinisDesign.Space.sm))
@@ -45,17 +45,5 @@ fun MinisSurface(
                 it()
             }
         }
-    }
-    if (onClick != null) {
-        Card(
-            onClick = onClick,
-            modifier = modifier,
-            shape = shape,
-            colors = colors,
-            border = border,
-            content = body,
-        )
-    } else {
-        Card(modifier = modifier, shape = shape, colors = colors, border = border, content = body)
     }
 }

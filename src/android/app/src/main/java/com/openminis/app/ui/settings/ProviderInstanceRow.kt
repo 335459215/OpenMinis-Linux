@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import com.openminis.app.R
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.repository.ModelRefreshResult
+import com.openminis.app.ui.components.SectionDesign
 import com.openminis.app.ui.theme.m3Icon
 import com.openminis.app.ui.theme.IosGreen
 import com.openminis.app.ui.theme.IosRed
@@ -54,9 +55,26 @@ internal fun ProviderInstanceRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            // [T-provider-row-text-column] Every row on this screen used to
+            // pick its own leading inset (14 + an 8dp dot + 12 gap here, 14 +
+            // a 20dp glyph + 12 in the voice row, 16 + a 28dp tile + 12 in
+            // SettingsRow), so three cards stacked vertically started their
+            // text at three different x positions. The text column now sits at
+            // the one inset the design system already defines:
+            // RowHorizontalPadding + SettingsIconTileSize + SettingsIconGap.
+            // Leading glyphs are centered inside that tile-sized box, so the
+            // dot, the waveform and the model row all line up.
+            .padding(
+                horizontal = SectionDesign.RowHorizontalPadding,
+                vertical = 12.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier = Modifier
+                .size(SectionDesign.SettingsIconTileSize),
+            contentAlignment = Alignment.Center,
+        ) {
         Box(
             modifier = Modifier
                 .size(8.dp)
@@ -70,8 +88,8 @@ internal fun ProviderInstanceRow(
                     shape = CircleShape,
                 ),
         )
-
-        Spacer(Modifier.width(12.dp))
+        }
+        Spacer(Modifier.width(SectionDesign.SettingsIconGap))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),

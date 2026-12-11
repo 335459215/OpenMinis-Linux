@@ -24,9 +24,8 @@ package com.openminis.app.tools
  *   CONCURRENT call positioned after a barrier joins that barrier first.
  *
  * The model's emission order IS its dependency declaration: a call emitted
- * after a write may assume the write happened. Reads emitted before a
- * barrier never block it (reads have no side effects), so the two overlap
- * freely.
+ * after a write may assume the write happened. A barrier waits for earlier
+ * reads to finish so it cannot mutate the data they are still observing.
  *
  * ## Default
  *

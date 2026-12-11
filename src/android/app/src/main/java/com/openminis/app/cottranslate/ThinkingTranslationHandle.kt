@@ -48,7 +48,7 @@ class ThinkingTranslationHandle(
             CotTranslationPrefs.setPrivacyAcknowledged(context)
             val provider = CotTranslationPrefs.provider(context)
             // [T-cot-translate-llm-fallback] LLM without a live provider
-            // instance (sub-agent bar, free lane) degrades to the anonymous
+            // instance (sub-agent bar) degrades to the anonymous
             // Bing route instead of failing every fragment with an internal
             // routing error.
             val useLlm = provider == TranslationProvider.LLM && llmProvider != null

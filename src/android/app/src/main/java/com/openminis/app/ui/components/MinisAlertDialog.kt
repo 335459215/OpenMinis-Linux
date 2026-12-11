@@ -54,10 +54,10 @@ fun MinisAlertDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
     ) {
-        Surface(
+        com.openminis.app.ui.glass.GlassSurface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            role = com.openminis.app.ui.glass.GlassRole.Strong,
+            overlay = true,
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(

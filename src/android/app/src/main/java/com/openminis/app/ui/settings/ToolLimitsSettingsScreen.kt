@@ -59,15 +59,26 @@ fun ToolLimitsSettingsScreen(onBack: () -> Unit) {
                 checked = automatic,
                 onCheckedChange = ToolLimitPrefs::setAutoConcurrency,
             )
-            LimitStepper(stringResource(R.string.execution_heavy), heavy.toString(),
-                heavy, 1, 4, 1, ToolLimitPrefs::setHeavyConcurrency, false)
+            LimitStepper(
+                stringResource(R.string.execution_heavy),
+                heavy.toString(),
+                heavy,
+                ToolLimitPrefs.MIN_HEAVY_CONCURRENCY,
+                ToolLimitPrefs.MAX_HEAVY_CONCURRENCY,
+                1,
+                ToolLimitPrefs::setHeavyConcurrency,
+                false,
+            )
         }
         SettingsSection {
             SettingsRow(title = stringResource(R.string.execution_queue), onClick = { advanced = !advanced })
         }
-        if (advanced) SettingsSection(footer = stringResource(R.string.execution_idle_help)) {
+        // [T-footer-behind-help] Advanced is off by default; when it is on, the
+        // 61-character note sat under three steppers. It rides on the first one.
+        if (advanced) SettingsSection {
             LimitStepper(stringResource(R.string.execution_idle_count), idleCount.toString(),
-                idleCount, 0, 8, 1, ToolLimitPrefs::setIdleShellCount, true)
+                idleCount, 0, 8, 1, ToolLimitPrefs::setIdleShellCount, true,
+                helpText = stringResource(R.string.execution_idle_help))
             LimitStepper(stringResource(R.string.execution_idle_minutes),
                 stringResource(R.string.execution_minutes_value, idleMinutes),
                 idleMinutes, 1, 30, 1, ToolLimitPrefs::setIdleShellMinutes, true)
@@ -161,12 +172,12 @@ fun ToolLimitsSettingsScreen(onBack: () -> Unit) {
         // next to the Context Saver: both are context/cost-management toggles.
         // OFF by default — a warm request is a real billable request (pi ships
         // the same feature dark until the host opts in).
-        SettingsSection(
-            header = stringResource(R.string.cache_warming_title),
-            footer = stringResource(R.string.cache_warming_footer),
-        ) {
+        // [T-no-echo-header] One switch, one title: the section header said the
+        // same words as the switch below it. Footer moves onto the switch.
+        SettingsSection {
             SettingsSwitchRow(
                 title = stringResource(R.string.cache_warming_title),
+                helpText = stringResource(R.string.cache_warming_footer),
                 checked = warmingEnabled,
                 onCheckedChange = CacheWarmingPrefs::setEnabled,
             )
@@ -196,12 +207,14 @@ private fun LimitStepper(
     step: Int,
     onChange: (Int) -> Unit,
     showDivider: Boolean,
+    helpText: String? = null,
 ) {
     SettingsRow(
         title = title,
         subtitle = valueLabel,
         showChevron = false,
         showDivider = showDivider,
+        helpText = helpText,
         trailing = {
             PlusMinusStepper(
                 value = value,

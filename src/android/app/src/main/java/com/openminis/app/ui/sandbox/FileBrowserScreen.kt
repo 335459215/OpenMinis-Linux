@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -52,7 +52,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Text
 import com.openminis.app.ui.components.MinisCenterTopBar
 import androidx.compose.runtime.Composable
@@ -127,13 +127,18 @@ fun FileBrowserScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            // Breadcrumb bar
-            BreadcrumbBar(
-                pathComponents = state.pathComponents,
-                onNavigate = { index -> viewModel.navigateToPathComponent(index) },
-            )
+            // Breadcrumb bar. [T-filebrowser-root-breadcrumb] 在根目录时
+            // pathComponents 只有 ["/"]，那条 40dp 高的面包屑就只画一个斜杠，
+            // 既占一屏高度又什么都没说 —— 顶栏的「文件」已经交代了位置，根上
+            // 也没有可回去的上级。所以只在真正进入子目录后才画。
+            if (state.pathComponents.size > 1) {
+                BreadcrumbBar(
+                    pathComponents = state.pathComponents,
+                    onNavigate = { index -> viewModel.navigateToPathComponent(index) },
+                )
 
-            HorizontalDivider()
+                HorizontalDivider()
+            }
 
             // Content
             when {
@@ -170,7 +175,10 @@ fun FileBrowserScreen(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(vertical = 4.dp),
+                        // [T-filebrowser-bottom-breathing-room] 滚到底时最后一行
+                        // 的分隔线正好压在系统导航栏上沿（实测 var 行 y=1993~2105，
+                        // 导航栏自 y=2156 起），列表像是被切掉一截。补 16dp 收尾。
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
                     ) {
                         items(state.items, key = { it.file.absolutePath }) { item ->
                             FileItemRow(

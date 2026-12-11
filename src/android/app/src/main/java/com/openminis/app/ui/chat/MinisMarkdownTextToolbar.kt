@@ -38,6 +38,8 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import com.openminis.app.R
+import com.openminis.app.ui.glass.GlassRole
+import com.openminis.app.ui.glass.GlassSurface
 
 /**
  * Replaces the system Copy/Cut/Paste/SelectAll toolbar that a
@@ -287,18 +289,11 @@ internal fun MinisMarkdownTextToolbarHost(toolbar: MinisMarkdownTextToolbar) {
             dismissOnClickOutside = true,
         ),
     ) {
-        // [T-android-text-toolbar-dark-visibility] In dark mode the bare
-        // `surface` colour is nearly the same as the chat background, so the
-        // floating menu vanished into the content behind it. Use a distinctly
-        // elevated surface (surfaceContainerHigh — a lighter grey in dark, a
-        // subtle shade in light) plus a thin outline border and a stronger
-        // shadow so the bar reads as a popped-out floating element.
-        val barColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        Surface(
+        // One background effect per popup; text and scrolling actions stay sharp.
+        GlassSurface(
             shape = RoundedCornerShape(10.dp),
-            color = barColor,
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp,
+            role = GlassRole.Strong,
+            overlay = true,
             border = androidx.compose.foundation.BorderStroke(
                 0.5.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -316,7 +311,6 @@ internal fun MinisMarkdownTextToolbarHost(toolbar: MinisMarkdownTextToolbar) {
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(barColor)
                     .height(40.dp)
                     .horizontalScroll(toolbarScroll),
                 verticalAlignment = Alignment.CenterVertically,

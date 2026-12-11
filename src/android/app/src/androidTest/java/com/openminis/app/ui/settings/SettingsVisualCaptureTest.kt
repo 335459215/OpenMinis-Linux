@@ -36,7 +36,8 @@ class SettingsVisualCaptureTest {
         compose.setContent {
             CaptureTheme(dark = dark.value, fontScale = scale.value) {
                 CaptureHome(Routes.SETTINGS) {
-                    SettingsScreen(onBack = {}, onCategoryClick = {}, onAppearanceClick = {}, onNavigate = {})
+                    // [T-settings-nested] The root now has one index row plus appearance.
+                    SettingsScreen(onBack = {}, onIndexClick = {}, onAppearanceClick = {}, onNavigate = {})
                 }
             }
         }

@@ -29,6 +29,12 @@ class ProviderConfigMappingRoundTripTest {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; coerceInputValues = true }
 
+    // [T-tombstone-persist] the two meta keys the tombstone round-trip writes.
+    private val tombstoneMetaKeys = listOf(
+        ProviderConfigMetaKeys.REMOVED_INSTANCE_IDS,
+        ProviderConfigMetaKeys.DELETED_MODEL_IDS,
+    )
+
     private fun instance(id: String) = ProviderInstance(
         id = id,
         label = id,
@@ -203,5 +209,71 @@ class ProviderConfigMappingRoundTripTest {
             snapshot.toProviderConfig(json).instances[0].imageEndpointMode ==
                 com.openminis.app.data.model.ImageEndpointMode.auto,
         )
+    }
+
+    // ─── [T-tombstone-persist] ───────────────────────────────────────────
+
+    @Test
+    fun tombstonesSurviveTheSnapshotRoundTrip() {
+        // The user's deletes are the ONLY thing standing between them and the
+        // seed pass re-adding every built-in free lane on the next cold start.
+        // Before this fix the DB snapshot dropped both collections, so force-
+        // stop + relaunch resurrected exactly the instances the user removed.
+        val config = ProviderConfig(
+            instances = mutableListOf(instance("inst")),
+        )
+        config.removedInstanceIds.add("builtin-opencode-zen")
+        config.removedInstanceIds.add("builtin-kilo")
+        config.deletedModelIds["builtin-opencode-zen"] = mutableListOf("qwen3-coder", "glm-4.6")
+
+        val back = config.toSnapshot(json).toProviderConfig(json)
+
+        assertEquals(
+            "removedInstanceIds must survive the DB round-trip or deletes resurrect on relaunch",
+            listOf("builtin-opencode-zen", "builtin-kilo"),
+            back.removedInstanceIds,
+        )
+        assertEquals(
+            "deletedModelIds must survive the DB round-trip",
+            mapOf("builtin-opencode-zen" to listOf("qwen3-coder", "glm-4.6")),
+            back.deletedModelIds,
+        )
+    }
+
+    @Test
+    fun emptyTombstonesAreOmittedFromMetaRows() {
+        // Nothing deleted → no meta rows, and a meta-less snapshot decodes back
+        // to empty collections (pre-fix behaviour for a clean device).
+        val snapshot = ProviderConfig(instances = mutableListOf(instance("inst"))).toSnapshot(json)
+        assertTrue(
+            "clean configs shouldn't grow junk meta rows",
+            snapshot.meta.none { it.key in tombstoneMetaKeys },
+        )
+        val back = snapshot.toProviderConfig(json)
+        assertTrue(back.removedInstanceIds.isEmpty())
+        assertTrue(back.deletedModelIds.isEmpty())
+    }
+
+    @Test
+    fun corruptTombstoneBlobDegradesToEmptyInsteadOfKillingTheLoad() {
+        // Same contract as [T-android-provider-enum-decode] below: a value a
+        // newer/other build left behind must degrade, not throw out of the
+        // whole provider load.
+        val snapshot = ProviderConfigSnapshot(
+            instances = listOf(
+                ProviderInstanceEntity(
+                    id = "inst", label = "x", providerType = "openAI",
+                    credentialType = "apiKey", createdAt = 1L,
+                ),
+            ),
+            entries = emptyList(), groups = emptyList(), loopIds = emptyList(),
+            meta = listOf(
+                ProviderConfigMetaEntity(tombstoneMetaKeys[0], "{not json"),
+                ProviderConfigMetaEntity(tombstoneMetaKeys[1], "[also not json"),
+            ),
+        )
+        val back = snapshot.toProviderConfig(json)
+        assertTrue(back.removedInstanceIds.isEmpty())
+        assertTrue(back.deletedModelIds.isEmpty())
     }
 }

@@ -785,6 +785,13 @@
             android:name=".a2a.A2aSettingsActivity"
             android:exported="false"
             android:theme="@style/Theme.Minis" />
+        <activity android:name=".ui.channels.ChannelOfficialLoginActivity"
+            android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.Minis" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.channels.IsolatedChannelLoginActivity"
+            android:process=":channel_login" android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@style/Theme.Minis" android:windowSoftInputMode="adjustResize" />
 
     </application>
 </manifest>

@@ -4,6 +4,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import com.openminis.app.ui.components.MinisAlertDialog
+import com.openminis.app.ui.components.StandaloneSystemBars
+import com.openminis.app.ui.glass.legacyGlassDark
+import com.openminis.app.ui.theme.MinisTheme
 import com.openminis.app.logging.AppLogger
 import java.io.File
 import java.util.UUID
@@ -162,40 +167,36 @@ class ShareReceiverActivity : ComponentActivity() {
      * an attachment. Dismiss / back == attachment (the pre-existing behaviour),
      * so the user can't lose the file by dismissing.
      *
-     * @return true when the dialog was shown and now owns the flow; false when
-     *   it could not be shown, so the caller must run the attachment flow
-     *   itself. [T-android-share-launch-crash] `show()` can throw on an
-     *   Activity the system is tearing down (BadTokenException) — swallowing
-     *   that without reporting it would strand the share with no dialog and no
-     *   hand-off.
+     * @return true when the Compose prompt owns the flow; false when installing
+     *   its content failed, so the caller retains the attachment fallback.
      */
     private fun promptProviderImportOrAttach(
         json: String,
         items: List<PendingShare.Item>,
     ): Boolean {
         return try {
-            android.app.AlertDialog.Builder(this)
-                .setTitle(getString(com.openminis.app.R.string.share_provider_json_title))
-                .setMessage(getString(com.openminis.app.R.string.share_provider_json_message))
-                .setPositiveButton(getString(com.openminis.app.R.string.share_provider_json_import)) { _, _ ->
-                    // Guarded for the same reason as the rest of this flow: a
-                    // failed import must not crash the share.
-                    try {
-                        importProviderJson(json)
-                    } catch (t: Throwable) {
-                        AppLogger.error(TAG, "provider import failed: ${t.message}")
-                    }
-                    finish()
+            setContent {
+                MinisTheme(darkTheme = legacyGlassDark(this)) {
+                    StandaloneSystemBars()
+                    MinisAlertDialog(
+                        title = getString(com.openminis.app.R.string.share_provider_json_title),
+                        text = getString(com.openminis.app.R.string.share_provider_json_message),
+                        confirmText = getString(com.openminis.app.R.string.share_provider_json_import),
+                        dismissText = getString(com.openminis.app.R.string.share_provider_json_attach),
+                        onDismissRequest = { finishWithAttachmentFlow(items) },
+                        onDismiss = { finishWithAttachmentFlow(items) },
+                        onConfirm = {
+                            // A failed import must not crash the share receiver.
+                            try {
+                                importProviderJson(json)
+                            } catch (t: Throwable) {
+                                AppLogger.error(TAG, "provider import failed: ${t.message}")
+                            }
+                            finish()
+                        },
+                    )
                 }
-                .setNegativeButton(getString(com.openminis.app.R.string.share_provider_json_attach)) { _, _ ->
-                    finishWithAttachmentFlow(items)
-                }
-                .setOnCancelListener {
-                    // Back / tap-outside falls through to the attachment flow so
-                    // the dropped file still lands somewhere useful.
-                    finishWithAttachmentFlow(items)
-                }
-                .show()
+            }
             true
         } catch (t: Throwable) {
             AppLogger.warning(TAG, "provider-import dialog could not be shown: ${t.message}")

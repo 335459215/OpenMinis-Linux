@@ -464,10 +464,10 @@ private fun PastedTextPreviewDialog(
     onDismiss: () -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
+        com.openminis.app.ui.glass.GlassSurface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 6.dp,
+            role = com.openminis.app.ui.glass.GlassRole.Strong,
+            overlay = true,
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(

@@ -1,5 +1,6 @@
 package com.openminis.app.ui.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -7,12 +8,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -23,6 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -30,10 +36,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.openminis.app.data.model.ModelOverrides
 import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.data.model.applyUnrecognizedModelDefaults
 import com.openminis.app.data.model.normalizeModalityName
+import com.openminis.app.provider.ModelsDevApi
 import com.openminis.app.provider.catalogMaxThinkingLevel
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.ui.components.RowLabel
@@ -133,6 +143,18 @@ fun ModelEntryDetailScreen(
     }
     var temperatureError by remember { mutableStateOf(false) }
 
+    // [T-model-catalog-wand-config] "Read the model's official sheet and fill
+    // these in." The lookup is the same models.dev + DataLearner chain the
+    // refresh path uses; the `Now` variant is the one that fetches
+    // synchronously, so a first press on a model the cache has never seen still
+    // fills something instead of silently doing nothing.
+    //
+    // It only ever writes into the form. Nothing is persisted until Save, so the
+    // user can read what came back and reject it.
+    val wandScope = rememberCoroutineScope()
+    val wandContext = LocalContext.current
+    var wandBusy by remember { mutableStateOf(false) }
+
     SettingsScaffold(
         title = stringResource(R.string.model_entry_model_detail),
         // [T-android-modeldetail-savecancel-ios-parity] iOS modal pattern
@@ -152,6 +174,61 @@ fun ModelEntryDetailScreen(
             ) { Text(stringResource(R.string.common_cancel)) }
         },
         actions = {
+            // [T-model-catalog-wand-config] Wand sits left of Save: it is an
+            // assist for the form, not the committing action.
+            IconButton(
+                onClick = {
+                    if (wandBusy) return@IconButton
+                    wandBusy = true
+                    wandScope.launch {
+                        val base = baseModel.copy(id = modelId.ifBlank { baseModel.id })
+                        val enriched = withContext(Dispatchers.IO) {
+                            runCatching { ModelsDevApi.enrichModelNow(base) }.getOrDefault(base)
+                        }
+                        // Count what actually changed, so "0" reads as "nothing
+                        // found" rather than a silent no-op.
+                        var filled = 0
+                        enriched.contextWindow?.takeIf { it > 0 }?.let {
+                            if (contextWindowText.isBlank()) { contextWindowText = it.toString(); filled++ }
+                        }
+                        enriched.maxOutputTokens?.takeIf { it > 0 }?.let {
+                            if (maxOutputTokensText.isBlank()) { maxOutputTokensText = it.toString(); filled++ }
+                        }
+                        enriched.supportsReasoning?.let {
+                            if (it != thinkingEnabled) { thinkingEnabled = it; filled++ }
+                        }
+                        enriched.maxThinkingLevel?.let {
+                            if (thinkingCeilingOverride != it) { thinkingCeilingOverride = it; filled++ }
+                        }
+                        val mods = enriched.inputModalities.orEmpty().map { it.normalizeModalityName() }
+                        if (mods.isNotEmpty()) {
+                            if (imageInput != ("image" in mods)) { imageInput = "image" in mods; filled++ }
+                            if (pdfInput != ("pdf" in mods)) { pdfInput = "pdf" in mods; filled++ }
+                            if (audioInput != ("audio" in mods)) { audioInput = "audio" in mods; filled++ }
+                            if (videoInput != ("video" in mods)) { videoInput = "video" in mods; filled++ }
+                        }
+                        // The screen has no snackbar host of its own, so the
+                        // result is reported with a Toast. Saying how many
+                        // fields changed keeps "0" honest: it reads as "nothing
+                        // published for this name", not as a dead button.
+                        val message = if (filled > 0) {
+                            wandContext.getString(R.string.modeldetail_wand_filled, filled)
+                        } else {
+                            wandContext.getString(R.string.modeldetail_wand_nothing)
+                        }
+                        Toast.makeText(wandContext, message, Toast.LENGTH_SHORT).show()
+                        wandBusy = false
+                    }
+                },
+                enabled = !wandBusy,
+                modifier = Modifier.padding(end = 2.dp),
+            ) {
+                Icon(
+                    Icons.Outlined.AutoAwesome,
+                    contentDescription = stringResource(R.string.modeldetail_wand),
+                    modifier = Modifier.size(21.dp),
+                )
+            }
             MinisButton(
                 onClick = {
                     val baseInputs = baseModel.inputModalities ?: emptyList()
@@ -467,7 +544,6 @@ fun ModelEntryDetailScreen(
             }
         }
 
-        Spacer(Modifier.height(20.dp))
     }
 
     if (showQuickTest) {

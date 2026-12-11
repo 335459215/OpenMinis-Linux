@@ -2,6 +2,7 @@ package com.openminis.app.ui.settings
 
 import com.openminis.app.config.KEY_LANGUAGE
 import com.openminis.app.config.PREF_APPEARANCE
+import com.openminis.app.i18n.normalizeAppLanguage
 import com.openminis.app.R
 import com.openminis.app.ui.theme.*
 import com.openminis.app.ui.theme.IosBlue
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.History
@@ -86,7 +86,6 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import kotlin.math.roundToInt
-
 const val KEY_THEME_MODE = "theme_mode"            // 0=System, 1=Light, 2=Dark
 const val KEY_LAUNCH_SESSION = "launch_session"    // 0=Auto, 1=LastSession, 2=NewChat, 3=Home
 // iOS-aligned key names (match ContentView.swift @AppStorage keys).
@@ -141,37 +140,19 @@ private val fontScaleValues = listOf(-2, -1, 0, 1, 2, 3)
 private val fontScaleMultipliers = listOf(0.88f, 0.94f, 1.0f, 1.06f, 1.12f, 1.21f)
 
 private data class LanguageOption(val code: String, val flag: String, val label: String)
-// "System" is resolved via stringResource; the rest are self-name literals.
+/**
+ * [T-two-locales-only] English and Simplified Chinese are the only locales the
+ * app ships. The other sixteen directories were machine-authored, never read by
+ * anyone who speaks the language, and every new string multiplied them by
+ * eighteen — a picker offering "日本語" over a res/values-ja that no longer
+ * exists would silently fall back to English, so the list and the directories
+ * have to shrink together. "System" is resolved via stringResource; the two
+ * real options are self-name literals.
+ */
 private val languageOptions = listOf(
     LanguageOption("", "\uD83C\uDF10", ""),
     LanguageOption("en", "\uD83C\uDDFA\uD83C\uDDF8", "English"),
     LanguageOption("zh", "\uD83C\uDDE8\uD83C\uDDF3", "简体中文"),
-    // zh-Hant: BCP-47 on purpose (resolves to values-zh-rTW). [T-android-zh-hant-flag] Flag is HK, matching iOS; TW rendered as an empty box on Chinese-market ROMs.
-    LanguageOption("zh-Hant", "\uD83C\uDDED\uD83C\uDDF0", "\u7E41\u9AD4\u4E2D\u6587"),
-    LanguageOption("ja", "\uD83C\uDDEF\uD83C\uDDF5", "日本語"),
-    LanguageOption("ko", "\uD83C\uDDF0\uD83C\uDDF7", "한국어"),
-    LanguageOption("fr", "\uD83C\uDDEB\uD83C\uDDF7", "Français"),
-    LanguageOption("de", "\uD83C\uDDE9\uD83C\uDDEA", "Deutsch"),
-    // ru: flag \uD83C\uDDF7\uD83C\uDDFA (RU), self-name \u0420\u0443\u0441\u0441\u043A\u0438\u0439 (Russkiy)
-    LanguageOption("ru", "\uD83C\uDDF7\uD83C\uDDFA", "\u0420\u0443\u0441\u0441\u043A\u0438\u0439"),
-    // es: flag \uD83C\uDDEA\uD83C\uDDF8 (ES), self-name Espanol
-    LanguageOption("es", "\uD83C\uDDEA\uD83C\uDDF8", "Espa\u00F1ol"),
-    // id: tag is "id" but resources live in res/values-in (Android normalises Indonesian to "in"), so keep the tag modern and the directory legacy.
-    LanguageOption("id", "\uD83C\uDDEE\uD83C\uDDE9", "Bahasa Indonesia"),
-    // ms: flag MY, self-name Bahasa Melayu (tag and values-ms agree; distinct from Indonesian).
-    LanguageOption("ms", "\uD83C\uDDF2\uD83C\uDDFE", "Bahasa Melayu"),
-    // fil: tag "fil" (not "tl") resolves to values-fil; standardised national code.
-    LanguageOption("fil", "\uD83C\uDDF5\uD83C\uDDED", "Filipino"),
-    // th: values-th serves both "th" and "th-TH".
-    LanguageOption("th", "\uD83C\uDDF9\uD83C\uDDED", "\u0E44\u0E17\u0E22"),
-    // tr: see LocaleAwareCase.uppercaseForDisplay (dotted/dotless i).
-    LanguageOption("tr", "\uD83C\uDDF9\uD83C\uDDF7", "T\u00FCrk\u00E7e"),
-    // pl: flag \uD83C\uDDF5\uD83C\uDDF1 (PL), self-name Polski.
-    LanguageOption("pl", "\uD83C\uDDF5\uD83C\uDDF1", "Polski"),
-    // ro: flag \uD83C\uDDF7\uD83C\uDDF4 (RO), self-name Rom\u00E2n\u0103.
-    LanguageOption("ro", "\uD83C\uDDF7\uD83C\uDDF4", "Rom\u00E2n\u0103"),
-    // pt-BR: region-qualified on purpose (resources live in values-pt-rBR).
-    LanguageOption("pt-BR", "\uD83C\uDDE7\uD83C\uDDF7", "Portugu\u00EAs (Brasil)"),
 )
 
 fun getAppearancePrefs(context: Context): SharedPreferences =
@@ -247,7 +228,10 @@ fun AppearanceScreen(
             chatInputLevel = p.getInt(KEY_FONT_CHAT_INPUT, 0)
             messageLevel = p.getInt(KEY_FONT_MESSAGE, 0)
             appBaseLevel = p.getInt(KEY_FONT_APP_BASE, 0)
-            selectedLanguage = p.getString(KEY_LANGUAGE, "") ?: ""
+            // [T-two-locales-only] A value saved while sixteen locales shipped
+            // (ja, zh-Hant, pt-BR …) no longer names any resources; showing it
+            // would leave every row unselected and the app stuck on English.
+            selectedLanguage = normalizeAppLanguage(p.getString(KEY_LANGUAGE, ""))
             selectedAppIcon = AppIconRepository.current(context)
         }
     }
@@ -282,13 +266,11 @@ fun AppearanceScreen(
                         prefs.value.edit().putInt(KEY_THEME_MODE, idx).apply()
                         onThemeChanged(idx)
                     },
-                    leading = {
-                        androidx.compose.material3.Icon(
-                            row.icon,
-                            contentDescription = null,
-                            tint = monetIconTint(row.tint),
-                        )
-                    },
+                    // [T-choice-row-icon-tile] `icon` + `iconColor`, not a bare
+                    // glyph: the switch rows below draw 28dp tinted tiles, and
+                    // two icon rhythms in one card read as a bug.
+                    icon = row.icon,
+                    iconColor = row.tint,
                     showDivider = true,
                 )
             }
@@ -297,15 +279,15 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.Palette,
                 iconColor = tileTeal,
                 title = stringResource(R.string.appearance_monet_title),
-                helpText = stringResource(R.string.appearance_monet_subtitle),
                 checked = dynamicColor && monetSupported,
                 onCheckedChange = {
                     dynamicColor = it
                     prefs.value.edit().putBoolean(KEY_DYNAMIC_COLOR, it).apply()
                 },
                 enabled = monetSupported,
-                showDivider = false,
+                showDivider = true,
             )
+            ReduceTransparencyRow()
         }
 
         // -- Launch Session --
@@ -329,13 +311,8 @@ fun AppearanceScreen(
                         launchSession = idx
                         prefs.value.edit().putInt(KEY_LAUNCH_SESSION, idx).apply()
                     },
-                    leading = {
-                        androidx.compose.material3.Icon(
-                            row.icon,
-                            contentDescription = null,
-                            tint = monetIconTint(row.tint),
-                        )
-                    },
+                    icon = row.icon,
+                    iconColor = row.tint,
                     showDivider = idx < launchRows.size - 1,
                 )
             }
@@ -360,13 +337,8 @@ fun AppearanceScreen(
                         returnKeyBehavior = row.value
                         prefs.value.edit().putInt(KEY_RETURN_KEY_BEHAVIOR, row.value).apply()
                     },
-                    leading = {
-                        androidx.compose.material3.Icon(
-                            m3Icon(if (idx == 0) Icons.AutoMirrored.Outlined.KeyboardReturn else Icons.AutoMirrored.Outlined.Send),
-                            contentDescription = null,
-                            tint = monetIconTint(if (idx == 0) tilePurple else tileGreen), // [T-android-dynamic-accent-icons]
-                        )
-                    },
+                    icon = if (idx == 0) Icons.AutoMirrored.Outlined.KeyboardReturn else Icons.AutoMirrored.Outlined.Send,
+                    iconColor = if (idx == 0) tilePurple else tileGreen, // [T-android-dynamic-accent-icons]
                     showDivider = idx < returnRows.size - 1,
                 )
             }
@@ -390,15 +362,14 @@ fun AppearanceScreen(
             )
         }
 
-        SettingsSection(
-            header = stringResource(R.string.high_refresh_title),
-            footer = stringResource(R.string.high_refresh_footer),
-        ) {
+        // [T-no-echo-header] One switch does not need a titled section whose
+        // title is the switch. The footer rides on the switch's own ?.
+        SettingsSection {
             SettingsSwitchRow(
                 icon = Icons.Outlined.Bolt,
                 iconColor = tileGreen,
                 title = stringResource(R.string.high_refresh_title),
-                helpText = stringResource(R.string.high_refresh_sub),
+                helpText = stringResource(R.string.high_refresh_footer),
                 checked = highRefresh,
                 onCheckedChange = {
                     highRefresh = it
@@ -429,7 +400,6 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.ViewAgenda,
                 iconColor = tileTeal,
                 title = stringResource(R.string.appearance_show_completed_tool_cards),
-                helpText = stringResource(R.string.appearance_show_completed_tool_cards_subtitle),
                 checked = showCompletedToolCards,
                 onCheckedChange = {
                     showCompletedToolCards = it
@@ -450,7 +420,6 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.Mic,
                 iconColor = tileTeal,
                 title = stringResource(R.string.appearance_show_mic_button_title),
-                helpText = stringResource(R.string.appearance_show_mic_button_subtitle),
                 checked = showMicButton,
                 onCheckedChange = {
                     showMicButton = it
@@ -463,7 +432,6 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.Bolt,
                 iconColor = tileTeal,
                 title = stringResource(R.string.appearance_message_usage_title),
-                helpText = stringResource(R.string.appearance_message_usage_subtitle),
                 checked = showMessageUsage,
                 onCheckedChange = {
                     showMessageUsage = it
@@ -475,7 +443,6 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.LightMode,
                 iconColor = tileTeal,
                 title = stringResource(R.string.appearance_context_glow_title),
-                helpText = stringResource(R.string.appearance_context_glow_subtitle),
                 checked = composerContextGlow,
                 onCheckedChange = {
                     composerContextGlow = it
@@ -507,7 +474,6 @@ fun AppearanceScreen(
                 icon = Icons.Outlined.ViewAgenda,
                 iconColor = tilePurple,
                 title = stringResource(R.string.appearance_fold_ai_process_title),
-                helpText = stringResource(R.string.appearance_fold_ai_process_subtitle),
                 checked = foldAiProcess,
                 onCheckedChange = {
                     foldAiProcess = it
@@ -519,10 +485,9 @@ fun AppearanceScreen(
 
         // -- Auto-Focus After Reply --
         // Applies only on the streaming→idle edge; session entry leaves the keyboard hidden.
-        SettingsSection(
-            header = stringResource(R.string.appearance_section_auto_focus_after_reply),
-            footer = stringResource(R.string.appearance_auto_focus_after_reply_footer),
-        ) {
+        // [T-single-row-section-has-no-header] 段里只有一行，段标题「回复后自动聚焦
+        // 输入框」和行标题一字不差，连打印两遍。去掉段标题，说明挂到行上。
+        SettingsSection {
             SettingsSwitchRow(
                 icon = Icons.Outlined.Keyboard,
                 iconColor = tileBlue,
@@ -532,46 +497,45 @@ fun AppearanceScreen(
                     autoFocusAfterReply = it
                     prefs.value.edit().putBoolean(KEY_AUTO_FOCUS_AFTER_REPLY, it).apply()
                 },
+                helpText = stringResource(R.string.appearance_auto_focus_after_reply_footer),
                 showDivider = false,
             )
         }
 
         // -- Chat Title (T-chat-title-pill) --
         // Sticky session-title pill when scrolling back through history. Default ON.
-        SettingsSection(
-            header = stringResource(R.string.appearance_section_chat_title),
-            footer = stringResource(R.string.appearance_show_chat_title_footer),
-        ) {
+        // [T-single-row-section-has-no-header] 段里只有一行时，段标题和那一行的
+        // 标题是同一句话；原来连打印两遍（「会话标题」+「显示会话标题」），说明
+        // 文字还挂在段上被收进 `?`。改成无标题段 + 行自带 help，同一件事只说一遍。
+        SettingsSection {
             SettingsSwitchRow(
                 icon = Icons.Outlined.ChatBubbleOutline,
                 iconColor = tileBlue,
                 title = stringResource(R.string.appearance_show_chat_title),
-                helpText = stringResource(R.string.appearance_show_chat_title_subtitle),
                 checked = showChatTitle,
                 onCheckedChange = {
                     showChatTitle = it
                     prefs.value.edit().putBoolean(KEY_SHOW_CHAT_TITLE, it).apply()
                 },
+                helpText = stringResource(R.string.appearance_show_chat_title_footer),
                 showDivider = false,
             )
         }
 
         // -- Auto-Grouping (T-android-auto-grouping) --
         // Rides the title-generation call (no extra request). Port of iOS "Grouping".
-        SettingsSection(
-            header = stringResource(R.string.appearance_section_grouping),
-            footer = stringResource(R.string.appearance_auto_grouping_footer),
-        ) {
+        // [T-single-row-section-has-no-header] 同上：「分组」段里只有「自动归类」。
+        SettingsSection {
             SettingsSwitchRow(
                 icon = Icons.Outlined.Folder,
                 iconColor = tileBlue,
                 title = stringResource(R.string.appearance_auto_grouping),
-                helpText = stringResource(R.string.appearance_auto_grouping_subtitle),
                 checked = autoGrouping,
                 onCheckedChange = {
                     autoGrouping = it
                     prefs.value.edit().putBoolean(KEY_AUTO_GROUPING, it).apply()
                 },
+                helpText = stringResource(R.string.appearance_auto_grouping_footer),
                 showDivider = false,
             )
         }
@@ -581,15 +545,9 @@ fun AppearanceScreen(
             header = stringResource(R.string.appearance_section_font_size),
             footer = stringResource(R.string.appearance_font_size_footer),
         ) {
-            SettingsRow(
-                icon = Icons.Outlined.FormatSize,
-                iconColor = tileOrange,
-                title = stringResource(R.string.appearance_font_scale_title),
-                helpText = stringResource(R.string.appearance_font_scale_subtitle),
-                onClick = null,
-                showChevron = false,
-                showDivider = true,
-            )
+            // [T-font-scale-no-title-row] 原来第一行是一个不可点击、没有副标题的
+            // 「字体缩放」标题行，紧跟在本段标题「字体大小」下面 —— 同一件事
+            // 连说两遍，还占掉一整行高度。三个滑杆自己就说明了要调什么。
             FontScaleSliderRow(
                 label = stringResource(R.string.appearance_font_chat_input),
                 level = chatInputLevel,
@@ -774,7 +732,6 @@ fun AppearanceScreen(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
     }
 }
 

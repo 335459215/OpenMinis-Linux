@@ -10,7 +10,6 @@ import android.content.Intent
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,13 +24,13 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.openminis.app.ui.components.MinisCenterTopBar
@@ -224,7 +223,6 @@ private fun LogsBody(
             )
             SettingsRow(
                 title = stringResource(R.string.log_stream_trace_browse),
-                helpText = stringResource(R.string.log_stream_trace_browse_sub),
                 onClick = { showStreamTraces = true },
                 showDivider = false,
             )
@@ -243,7 +241,7 @@ private fun LogsBody(
                 }
                 traceFilesLoaded = true
             }
-            androidx.compose.material3.AlertDialog(
+            com.openminis.app.ui.glass.GlassAlertDialog(
                 onDismissRequest = { showStreamTraces = false },
                 title = { Text(stringResource(R.string.log_stream_trace_dialog_title)) },
                 text = {
@@ -300,7 +298,7 @@ private fun LogsBody(
                     }.getOrDefault(context.getString(R.string.log_read_failed))
                 }
             }
-            androidx.compose.material3.AlertDialog(
+            com.openminis.app.ui.glass.GlassAlertDialog(
                 onDismissRequest = { selectedTraceFile = null },
                 title = { Text(f.name) },
                 text = {
@@ -333,7 +331,6 @@ private fun LogsBody(
         SettingsSection(header = stringResource(R.string.log_context_snapshot_section)) {
             SettingsRow(
                 title = stringResource(R.string.log_context_snapshot_view),
-                helpText = stringResource(R.string.log_context_snapshot_sub),
                 onClick = { showContextSnapshot = true },
                 showDivider = false,
             )
@@ -343,7 +340,6 @@ private fun LogsBody(
         SettingsSection(header = stringResource(R.string.log_answer_versions_section)) {
             SettingsRow(
                 title = stringResource(R.string.log_answer_versions_browse),
-                helpText = stringResource(R.string.log_answer_versions_sub),
                 onClick = { showAnswerVersions = true },
                 showDivider = false,
             )
@@ -363,7 +359,7 @@ private fun LogsBody(
                 versionDirUnavailable = !sawDir
                 versionFilesLoaded = true
             }
-            androidx.compose.material3.AlertDialog(
+            com.openminis.app.ui.glass.GlassAlertDialog(
                 onDismissRequest = { showAnswerVersions = false },
                 title = { Text(stringResource(R.string.log_answer_versions_dialog_title)) },
                 text = {
@@ -411,7 +407,7 @@ private fun LogsBody(
                     }.getOrDefault(context.getString(R.string.log_read_failed))
                 }
             }
-            androidx.compose.material3.AlertDialog(
+            com.openminis.app.ui.glass.GlassAlertDialog(
                 onDismissRequest = { selectedVersionFile = null },
                 title = { Text(f.name) },
                 text = {
@@ -440,7 +436,7 @@ private fun LogsBody(
 
         if (showContextSnapshot) {
             val snapshot = com.openminis.app.agent.ContextAssemblySnapshot.latest
-            androidx.compose.material3.AlertDialog(
+            com.openminis.app.ui.glass.GlassAlertDialog(
                 onDismissRequest = { showContextSnapshot = false },
                 title = { Text(stringResource(R.string.log_context_snapshot_dialog_title)) },
                 text = {
@@ -547,7 +543,6 @@ private fun LogsBody(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
     }
 }
 

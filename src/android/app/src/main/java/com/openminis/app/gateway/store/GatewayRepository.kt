@@ -7,6 +7,8 @@ import com.openminis.app.gateway.GatewayRuntime
 import com.openminis.app.gateway.router.RouteCandidate
 import com.openminis.app.gateway.router.RouterHealthState
 import com.openminis.app.util.EncryptedPrefsFactory
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * [G-P1] 网关四表 + 机密 prefs 的仓库层：suspend CRUD 走 Room DAO，
@@ -27,7 +29,22 @@ open class GatewayRepository(
     @Volatile
     var onCatalogChanged: (() -> Unit)? = null
 
-    private fun notifyCatalogChanged() { onCatalogChanged?.invoke() }
+    private fun notifyCatalogChanged() {
+        com.openminis.app.data.repository.CatalogRuntimeRevision.invalidateGateway()
+        onCatalogChanged?.invoke()
+    }
+    private val mutationLock = Mutex()
+    private suspend fun <T> mutate(block: suspend () -> T): T = mutationLock.withLock {
+        try { block() } finally { notifyCatalogChanged() }
+    }
+
+    /** A crash between DB commit and encrypted-key deletion leaves only an account-id journal. */
+    suspend fun recoverPendingSecretDeletions() = mutationLock.withLock {
+        for (id in keyStore.pendingDeletions()) {
+            if (dao.accountById(id) == null) keyStore.delete(id)
+            else keyStore.cancelPendingDeletions(setOf(id))
+        }
+    }
 
     // ── 机密（EncryptedSharedPreferences） ────────────────────────────
 
@@ -42,15 +59,23 @@ open class GatewayRepository(
      * 明文 key 不写 Room；展示用的末 4 位（keyTail）由调用方在
      * upsertAccount 时一并写入实体，本方法不重复维护。
      */
-    fun putApiKey(accountId: String, key: String) = keyStore.put(accountId, key)
+    suspend fun putApiKey(accountId: String, key: String) = mutate {
+        require(dao.accountById(accountId) != null) { "gateway account no longer exists" }
+        keyStore.put(accountId, key)
+    }
 
     /** 删除该账号的明文 key（删账号时调用，避免遗留孤儿机密）。 */
-    fun deleteApiKey(accountId: String) = keyStore.delete(accountId)
+    suspend fun deleteApiKey(accountId: String) = mutate { keyStore.delete(accountId) }
 
     // ── 渠道 ──────────────────────────────────────────────────────────
 
-    suspend fun upsertChannel(channel: ChannelEntity) { dao.upsertChannel(channel); notifyCatalogChanged() }
-    suspend fun deleteChannel(id: String) { dao.deleteChannelById(id); notifyCatalogChanged() }
+    suspend fun upsertChannel(channel: ChannelEntity) = mutate { dao.upsertChannel(channel) }
+    suspend fun deleteChannel(id: String) = mutate {
+        val ids = dao.accountsForChannel(id).mapTo(HashSet()) { it.id }
+        keyStore.enqueueDeletions(ids)
+        val removedAccounts = dao.deleteChannelAggregate(id)
+        removedAccounts.forEach { keyStore.delete(it) }
+    }
     open suspend fun channelById(id: String): ChannelEntity? = dao.channelById(id)
     suspend fun channels(): List<ChannelEntity> = dao.channelsAll()
 
@@ -60,20 +85,26 @@ open class GatewayRepository(
      * 写入账号；keyRef 为空时按契约补成 `gateway_key_<id>`，
      * 保证 Room 行与加密 prefs 的键名永远对齐。
      */
-    suspend fun upsertAccount(account: ChannelAccountEntity) {
+    suspend fun upsertAccount(account: ChannelAccountEntity) = upsertAccountWithKey(account, null)
+
+    suspend fun upsertAccountWithKey(account: ChannelAccountEntity, apiKey: String?) = mutate {
         val normalized =
             if (account.keyRef.isBlank()) {
                 account.copy(keyRef = keyRefOf(account.id))
             } else {
                 account
             }
+        require(dao.channelById(normalized.channelId) != null) { "gateway channel no longer exists" }
+        val isNew = dao.accountById(normalized.id) == null
+        if (isNew && apiKey != null) keyStore.enqueueDeletions(setOf(normalized.id))
+        if (apiKey != null) keyStore.put(normalized.id, apiKey)
         dao.upsertAccount(normalized)
+        keyStore.cancelPendingDeletions(setOf(normalized.id))
     }
 
-    suspend fun deleteAccount(id: String) {
+    suspend fun deleteAccount(id: String) = mutate {
+        keyStore.enqueueDeletions(setOf(id))
         dao.deleteAccountById(id)
-        // [T-gateway-orphan-secret] 删行同时清机密：加密 prefs 里
-        // 没有引用完整性，Room 行没了 key 还躺着就是泄漏面。
         keyStore.delete(id)
     }
 
@@ -102,15 +133,37 @@ open class GatewayRepository(
 
     // ── 渠道模型 ──────────────────────────────────────────────────────
 
-    suspend fun upsertModel(model: ChannelModelEntity) { dao.upsertModel(model); notifyCatalogChanged() }
-    suspend fun deleteModel(id: String) { dao.deleteModelById(id); notifyCatalogChanged() }
+    suspend fun upsertModel(model: ChannelModelEntity) = mutate {
+        require(dao.channelById(model.channelId) != null) { "gateway channel no longer exists" }
+        require(model.modelId.isNotBlank()) { "model name is required" }
+        require(dao.modelsForChannel(model.channelId).none { it.modelId == model.modelId && it.id != model.id }) {
+            "model name already exists in this channel"
+        }
+        dao.upsertModel(model)
+    }
+    suspend fun deleteModel(id: String) = mutate { dao.deleteModelById(id) }
     suspend fun modelsForChannel(channelId: String): List<ChannelModelEntity> =
         dao.modelsForChannel(channelId)
 
     // ── 映射 ──────────────────────────────────────────────────────────
 
-    suspend fun upsertMapping(mapping: ChannelMappingEntity) { dao.upsertMapping(mapping); notifyCatalogChanged() }
-    suspend fun deleteMapping(id: String) { dao.deleteMappingById(id); notifyCatalogChanged() }
+    suspend fun upsertMapping(mapping: ChannelMappingEntity) = mutate {
+        require(dao.channelById(mapping.channelId) != null) { "gateway channel no longer exists" }
+        requireUniqueMapping(mapping, null)
+        dao.upsertMapping(mapping)
+    }
+    suspend fun upsertModelAndMapping(model: ChannelModelEntity, mapping: ChannelMappingEntity, previousMappingId: String? = null) = mutate {
+        require(dao.channelById(mapping.channelId) != null) { "gateway channel no longer exists" }
+        requireUniqueMapping(mapping, previousMappingId)
+        dao.upsertModelAndMapping(model, mapping, previousMappingId)
+    }
+    private suspend fun requireUniqueMapping(mapping: ChannelMappingEntity, previousId: String?) {
+        require(mapping.alias.isNotBlank() && mapping.target.isNotBlank()) { "model and target names are required" }
+        require(dao.mappingsForChannel(mapping.channelId).none {
+            it.alias == mapping.alias && it.id != mapping.id && it.id != previousId
+        }) { "model name already exists in this channel" }
+    }
+    suspend fun deleteMapping(id: String) = mutate { dao.deleteMappingById(id) }
     suspend fun mappingsForChannel(channelId: String): List<ChannelMappingEntity> =
         dao.mappingsForChannel(channelId)
 
@@ -137,26 +190,33 @@ open class GatewayRepository(
      * 全序；这里只保证"该出的都出、不该出的都不出"。
      */
     open suspend fun candidatesFor(alias: String): List<RouteCandidate> {
-        val mappings = dao.mappingsByAlias(alias).filter { it.enabled == 1 }
+        val snapshot = dao.routingDataFor(alias)
+        return candidatesFrom(snapshot, alias)
+    }
+
+    suspend fun catalogData(): GatewayRoutingData = dao.catalogData()
+
+    fun candidatesFrom(snapshot: GatewayRoutingData, alias: String): List<RouteCandidate> {
+        val mappings = snapshot.mappings.filter { it.alias == alias && it.enabled == 1 }
         if (mappings.isEmpty()) return emptyList()
 
-        val channels = dao.channelsAll().filter { it.enabled == 1 }.associateBy { it.id }
+        val channels = snapshot.channels.filter { it.enabled == 1 }.associateBy { it.id }
         val candidates = ArrayList<RouteCandidate>()
         // 每渠道只查一次模型/账号列表，避免同渠道多映射时的 N+1。
-        val modelCache = HashMap<String, Set<String>>()
+        val modelCache = HashMap<String, Map<String, ChannelModelEntity>>()
         val accountCache = HashMap<String, List<ChannelAccountEntity>>()
 
         for (mapping in mappings) {
             val channel = channels[mapping.channelId] ?: continue
-            val modelIds = modelCache.getOrPut(channel.id) {
-                dao.modelsForChannel(channel.id).filter { it.enabled == 1 }
-                    .mapTo(HashSet()) { it.modelId }
+            val models = modelCache.getOrPut(channel.id) {
+                snapshot.models.filter { it.channelId == channel.id && it.enabled == 1 }
+                    .associateBy { it.modelId }
             }
             // 规则 3：target 不在渠道模型表（或模型被禁用）→ 脏数据，跳过。
-            if (mapping.target !in modelIds) continue
+            val wireModel = models[mapping.target] ?: continue
 
             val accounts = accountCache.getOrPut(channel.id) {
-                dao.accountsForChannel(channel.id).filter { it.enabled == 1 }
+                snapshot.accounts.filter { it.channelId == channel.id && it.enabled == 1 }
             }
             for (account in accounts) {
                 candidates.add(
@@ -167,6 +227,10 @@ open class GatewayRepository(
                         priority = account.priority,
                         channelOrder = channel.sortOrder,
                         maxConcurrent = account.maxConcurrent,
+                        capabilitiesJson = wireModel.capabilitiesJson,
+                        reasoning = mapping.reasoning,
+                        connection = com.openminis.app.gateway.router.RouteConnection(
+                            channel.protocol, channel.baseUrl.trimEnd('/') + channel.urlSuffix, channel.headersJson),
                     ),
                 )
             }
@@ -210,6 +274,9 @@ interface GatewayKeyStore {
     fun get(accountId: String): String?
     fun put(accountId: String, key: String)
     fun delete(accountId: String)
+    fun enqueueDeletions(accountIds: Set<String>) = Unit
+    fun pendingDeletions(): Set<String> = emptySet()
+    fun cancelPendingDeletions(accountIds: Set<String>) = Unit
 }
 
 /**
@@ -227,7 +294,28 @@ internal class EncryptedKeyStore(context: Context) : GatewayKeyStore {
         prefs.edit().putString(GatewayRepository.keyRefOf(accountId), key).apply()
     }
 
-    override fun delete(accountId: String) {
-        prefs.edit().remove(GatewayRepository.keyRefOf(accountId)).apply()
+    @Synchronized override fun enqueueDeletions(accountIds: Set<String>) {
+        if (accountIds.isEmpty()) return
+        check(prefs.edit().putStringSet(PENDING_DELETIONS, pendingDeletions() + accountIds).commit()) {
+            "cannot persist gateway secret cleanup journal"
+        }
     }
+
+    @Synchronized override fun pendingDeletions(): Set<String> =
+        prefs.getStringSet(PENDING_DELETIONS, emptySet()).orEmpty().toSet()
+
+    @Synchronized override fun cancelPendingDeletions(accountIds: Set<String>) {
+        check(prefs.edit().putStringSet(PENDING_DELETIONS, pendingDeletions() - accountIds).commit()) {
+            "cannot complete gateway secret cleanup journal"
+        }
+    }
+
+    @Synchronized override fun delete(accountId: String) {
+        check(prefs.edit().remove(GatewayRepository.keyRefOf(accountId))
+            .putStringSet(PENDING_DELETIONS, pendingDeletions() - accountId).commit()) {
+            "cannot remove gateway secret"
+        }
+    }
+
+    private companion object { const val PENDING_DELETIONS = "pending_account_deletions" }
 }

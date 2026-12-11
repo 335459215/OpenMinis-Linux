@@ -23,8 +23,9 @@ find_library(log-lib log)
 # libunwind.so at toolchains/llvm/prebuilt/<host>/lib/libunwind.so.
 # 1.20-linux CI failed with:
 #   ld.lld: error: .../linux-x86_64/lib/libunwind.so is incompatible with aarch64linux
-# scripts/build_libunwind_aarch64.sh installs aarch64 libunwind.a into the
-# Android sysroot; link that archive by absolute path only.
+# Use an Android aarch64 archive by absolute path only. NDK r29 ships one
+# under Clang's target resource directory; a locally built sysroot archive
+# remains supported for older/custom toolchains.
 set(_unwind_lib "")
 set(_unwind_search
     "${CMAKE_SYSROOT}/usr/lib/aarch64-linux-android/libunwind.a"
@@ -34,6 +35,7 @@ if(DEFINED CMAKE_ANDROID_NDK)
     file(GLOB _unwind_glob
         "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-android/libunwind.a"
         "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/*/sysroot/usr/lib/aarch64-linux-android/*/libunwind.a"
+        "${CMAKE_ANDROID_NDK}/toolchains/llvm/prebuilt/*/lib/clang/*/lib/linux/aarch64/libunwind.a"
     )
     list(APPEND _unwind_search ${_unwind_glob})
 endif()

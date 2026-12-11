@@ -264,7 +264,9 @@ fun MinisTheme(
             // transition 照跑，是假修复；本提交把 8 处动画全部迁到派生器上。
             // [T-decor-consumer-gate] 派生器现在还承担消费者计数：无消费者时
             // Provider 的帧循环整体取消，静止页面不再为装饰动画付帧成本。
-            DecorClockProvider(content)
+            DecorClockProvider {
+                com.openminis.app.ui.glass.GlassHost(content)
+            }
         }
     }
 }

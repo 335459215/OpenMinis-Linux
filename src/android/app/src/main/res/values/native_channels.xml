@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_account_action_help">Runs only for this account. Results appear here.</string>
+    <string name="native_account_add">Add account</string>
+    <string name="native_account_available">Ready</string>
+    <string name="native_account_name">Account name</string>
+    <string name="native_account_needs_login">Sign-in required</string>
+    <string name="native_account_unavailable">Not ready</string>
+    <string name="native_accounts">Accounts</string>
+    <string name="native_action_checkin">Check in</string>
+    <string name="native_action_keepalive">Keep alive</string>
+    <string name="native_action_refresh">Renew session</string>
+    <string name="native_action_usage">Balance and usage</string>
+    <string name="native_channel_unavailable">Unavailable</string>
+    <string name="native_channels_title">Channels</string>
+    <string name="native_empty">Nothing here yet</string>
+    <string name="native_login_sms">SMS</string>
+    <string name="native_login_submit">Sign in</string>
+    <string name="native_login_unavailable">No supported native login</string>
+    <string name="native_models">Models</string>
+    <string name="native_phone">Phone number</string>
+    <string name="native_sms_captcha_required">Verification is required before a code can be submitted.</string>
+    <string name="native_sms_code">Verification code</string>
+    <string name="native_sms_retry">Retry in %1$d s</string>
+    <string name="native_sms_send">Send code</string>
+    <string name="native_tasks">Tasks</string>
+</resources>

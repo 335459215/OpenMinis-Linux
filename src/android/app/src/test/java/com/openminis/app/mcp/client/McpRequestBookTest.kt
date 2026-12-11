@@ -241,4 +241,36 @@ class McpRequestBookTest {
         assertEquals(McpError.TIMEOUT, (outcome as Outcome.Failed).error.code)
         assertFalse(b.timeoutNow("9"))
     }
+
+    @Test fun `continuous progress cannot move the absolute deadline`() {
+        val clock = FakeClock()
+        val sched = FakeScheduler()
+        val b = book(clock, sched)
+        val pending = b.add(
+            "bounded", "tools/call", 100, true, progressToken = "bounded",
+            absoluteTimeoutMs = 250,
+        )
+        clock.advance(90)
+        b.progress("bounded")
+        clock.advance(90)
+        b.progress("bounded")
+        assertEquals("only 70ms of total budget remains", 70L, sched.live.single().delayMs)
+        clock.advance(70)
+        sched.live.single().task.run()
+        val outcome = awaitReply(pending.replies) as Outcome.Failed
+        assertEquals(McpError.TIMEOUT, outcome.error.code)
+        assertNull("late progress cannot resurrect the call", b.progress("bounded"))
+        assertFalse(b.deliver("bounded", JSONObject()))
+    }
+
+    @Test fun `absolute deadline also bounds a call with its idle timer disabled`() {
+        val clock = FakeClock()
+        val sched = FakeScheduler()
+        val b = book(clock, sched)
+        val pending = b.add("bounded", "tools/call", 0, true, absoluteTimeoutMs = 250)
+        assertEquals(250L, sched.live.single().delayMs)
+        clock.advance(250)
+        sched.live.single().task.run()
+        assertEquals(McpError.TIMEOUT, (awaitReply(pending.replies) as Outcome.Failed).error.code)
+    }
 }

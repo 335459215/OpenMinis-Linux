@@ -273,7 +273,7 @@ class RouterTest {
 
         // 第一次：无粘性 → 按基础序，acc1 答话后绑定
         router.plan("session-1", candidates)
-        router.markSuccess(candidate("acc1"))
+        router.markSuccess(candidate("acc1"), "session-1")
 
         // acc1 优先级最低（模拟基础序里排最后），命中仍提最前
         val shuffled = listOf(candidate("acc3", priority = 0), candidate("acc2", priority = 1), candidate("acc1", priority = 2))

@@ -381,9 +381,11 @@ private const val MAX_EXPORT_BODY_CHARS = 2000
                             body
                         } else if (body.length > MAX_EXPORT_BODY_CHARS) {
                             // [T-export-quiet-transcript] Resource, not a
-                            // literal: the source-CJK gate scans Kotlin
-                            // strings, and export_* labels are deliberately
-                            // translatable="false" (export-language only).
+                            // literal: the source-CJK gate scans Kotlin strings.
+                            // [T-export-follows-ui-language] The label follows
+                            // the interface language like every other export_*
+                            // label — an English sentence inside a Chinese
+                            // document was the odd one out, not the rule.
                             body.take(MAX_EXPORT_BODY_CHARS) +
                                 "\n\n" + context.getString(R.string.export_body_truncated)
                         } else {

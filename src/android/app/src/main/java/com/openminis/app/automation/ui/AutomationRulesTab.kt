@@ -38,12 +38,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.openminis.app.ui.components.EmptyStateHint
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.openminis.app.R
 import com.openminis.app.automation.AutomationRuleEntity
 import com.openminis.app.automation.RuleSpec
-import com.openminis.app.automation.summarize
+import com.openminis.app.automation.summaryText
 import com.openminis.app.ui.components.MinisMenu
 import com.openminis.app.ui.settings.SettingsSwitch
 import com.openminis.app.util.IsoTime
@@ -69,26 +70,20 @@ fun AutomationRulesTab(
     var pendingDelete by remember { mutableStateOf<AutomationRuleEntity?>(null) }
 
     if (rules.isEmpty()) {
+        // [T-empty-state-quieter] Same treatment as the 定时 tab: the shared
+        // EmptyStateHint at 40dp / bodyMedium. This tab used to hand-roll a
+        // 64dp icon and a default-body text, which is why 规则 still looked
+        // twice the size of 定时 after that one was fixed.
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(32.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(
-                    Icons.Outlined.Bolt,
-                    contentDescription = null,
-                    modifier = Modifier.size(64.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    stringResource(R.string.automation_rules_empty),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                )
-            }
+            EmptyStateHint(
+                icon = Icons.Outlined.Bolt,
+                text = stringResource(R.string.automation_rules_empty),
+            )
         }
         return
     }
@@ -111,7 +106,7 @@ fun AutomationRulesTab(
 
     val toDelete = pendingDelete
     if (toDelete != null) {
-        androidx.compose.material3.AlertDialog(
+        com.openminis.app.ui.glass.GlassAlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text(stringResource(R.string.automation_rule_delete_title)) },
             text = { Text(stringResource(R.string.automation_rule_delete_body, toDelete.name)) },
@@ -184,8 +179,10 @@ private fun RuleRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
+                // [T-trigger-summary-l10n] Localized twin of Trigger.summarize()
+                // — the latter stays English for the agent's JSON tools.
                 Text(
-                    text = rule.spec()?.trigger?.summarize() ?: "?",
+                    text = rule.spec()?.trigger?.summaryText() ?: "?",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
                     maxLines = 1,

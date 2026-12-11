@@ -53,6 +53,15 @@ class AgentToolDispatchCoverageTest {
     private fun dispatchedToolNames(dispatch: String): Set<String> {
         // 一次性读入全部生产源码文本（符号解析要按 object 名找声明文件）。
         val sources = ProductionSources.allKotlinFiles().map { it.readText() }
+        // Build this index once: scanning every source again for each symbol
+        // made this guard dominate the entire JVM suite on large source trees.
+        val declarations = mutableMapOf<String, String>()
+        val declaration = Regex("""\b(?:object|class)\s+([A-Z][A-Za-z0-9_]*)\b""")
+        sources.forEach { text ->
+            declaration.findAll(text).forEach { match ->
+                declarations.putIfAbsent(match.groupValues[1], text)
+            }
+        }
         val names = mutableSetOf<String>()
 
         // 1) 字面量分支："shell_execute", "browser_use", "su_exec", …
@@ -68,8 +77,7 @@ class AgentToolDispatchCoverageTest {
             .map { it.groupValues[1] to it.groupValues[2] }
             .toSet()
         for ((obj, const) in symbolRefs) {
-            val decl = Regex("""\b(object|class) $obj\b""")
-            val text = sources.firstOrNull { decl.containsMatchIn(it) } ?: continue
+            val text = declarations[obj] ?: continue
             val value = Regex("""const val $const = "([^"]+)"""")
                 .find(text)?.groupValues?.get(1) ?: continue
             names.add(value)

@@ -1,38 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="gw_title">网关</string>
-    <string name="gw_channels">渠道</string>
-    <string name="gw_accounts">账号</string>
     <string name="gw_mappings">模型映射</string>
-    <string name="gw_add">添加</string>
-    <string name="gw_retry">重试</string>
-    <string name="gw_no_channels">请先创建渠道，再添加账号或映射。</string>
-    <string name="gw_empty_channels">暂无渠道。点击“添加”创建一个。</string>
-    <string name="gw_empty_accounts">此渠道暂无账号。</string>
-    <string name="gw_empty_mappings">此渠道暂无模型映射。</string>
-    <string name="gw_sort_order">排序值</string>
-    <string name="gw_priority">优先级</string>
-    <string name="gw_max_concurrent">最大并发数</string>
-    <string name="gw_key_prefix">密钥尾号</string>
     <string name="gw_target">目标模型</string>
     <string name="gw_alias">公开别名</string>
-    <string name="gw_retry_at">重试时间</string>
-    <string name="gw_health_healthy">健康</string>
-    <string name="gw_health_backoff">退避中</string>
-    <string name="gw_health_cooldown">冷却中</string>
-    <string name="gw_health_breaker">熔断器已断开</string>
-    <string name="gw_health_rate_limit">已限流</string>
-    <string name="gw_add_channel">添加渠道</string>
-    <string name="gw_edit_channel">编辑渠道</string>
-    <string name="gw_add_account">添加账号</string>
-    <string name="gw_edit_account">编辑账号</string>
     <string name="gw_add_mapping">添加映射</string>
-    <string name="gw_edit_mapping">编辑映射</string>
-    <string name="gw_name">名称</string>
-    <string name="gw_protocol">协议</string>
-    <string name="gw_base_url">基础 URL</string>
-    <string name="gw_api_key">API 密钥</string>
-    <string name="gw_replace_key">更换 API 密钥</string>
-    <string name="gw_key_privacy">密钥仅加密写入一次，绝不再次显示。仅保存末四位用于识别。</string>
     <string name="settings_group_connections">连接与凭据</string>
+    <string name="provider_detail_codex_fingerprint">Codex 客户端指纹</string>
+    <string name="provider_detail_codex_fingerprint_footer">以 Codex 官方客户端身份出站（originator、User-Agent、session-id、x-codex-app-version、x-codex-turn-metadata），让只接受官方 Codex 客户端的中转站放行。sub2api / codex2api / new-api 这类返回 403「This account only allows Codex official clients」的中转站需要打开。默认关闭，开启前请求与原来逐字节一致。</string>
+
+    <!-- [T-gateway-routing-screen] 网关页只管路由策略与四个容错开关；
+         渠道 / 账号 / 模型映射三张表不再是 UI，渠道统一在「AI 服务商」里加。 -->
+    <string name="gw_group_routing">路由</string>
+    <string name="gw_group_failover">会话与容错</string>
+    <string name="gw_default_strategy">路由策略</string>
+    <string name="gw_strategy_smart_hint">轻量请求发省钱成员，复杂请求发性能强成员</string>
+    <string name="gw_strategy_fallback_hint">按顺序尝试，失败了换下一个</string>
+    <string name="gw_strategy_load_balance_hint">把新会话打散到不同成员</string>
+    <string name="gw_strategy_round_robin_hint">每次调用换下一位</string>
+    <string name="gw_strategy_weighted_hint">按权重比例随机选择</string>
+    <string name="gw_strategy_least_used_hint">始终发给使用次数最少的成员</string>
+    <string name="gw_strategy_quota_window_hint">主成员用完配额后由下一位接管，直到窗口重置</string>
+    <string name="gw_sticky_title">会话粘连</string>
+    <string name="gw_sticky_subtitle">同一会话固定走同一成员，5 分钟后重新选</string>
+    <string name="gw_cooldown_title">冷却时长</string>
+    <string name="gw_cooldown_subtitle">触发限流后暂停该成员多久</string>
+    <string name="gw_backoff_title">失败退避</string>
+    <string name="gw_backoff_subtitle">15 分起步，逐次翻倍，最多 60 分</string>
+    <string name="gw_breaker_title">熔断</string>
+    <string name="gw_breaker_subtitle">连续失败 5 次断开，60 秒后半开放行</string>
+    <string name="gw_first_token_title">首字超时</string>
+    <string name="gw_first_token_subtitle">超过这个时间没有首字就换成员</string>
+    <string name="gw_seconds_value">%1$d 秒</string>
+    <string name="gw_not_set">未设置</string>
+    <string name="gw_seconds_unit">秒</string>
+    <string name="gw_cooldown_help">填 0 表示立刻重试同一成员；最大 600 秒（10 分钟）。</string>
+    <string name="gw_first_token_help">留空使用默认值：对话 45 秒，推理 90 秒。</string>
 </resources>

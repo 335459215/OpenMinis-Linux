@@ -46,6 +46,8 @@ import com.openminis.app.provider.thinking.ThinkingLadder
 import com.openminis.app.provider.thinking.ThinkingRuleResolver
 import com.openminis.app.network.applyAppTrustStore
 import com.openminis.app.auth.applyClaudeCliMimicryHeaders
+import com.openminis.app.data.ClientDisguisePrefs
+import com.openminis.app.provider.disguise.DisguiseClients
 
 class AnthropicProvider(
     private val apiKey: String,
@@ -696,10 +698,7 @@ class AnthropicProvider(
                 for (part in msg.contentParts) {
                     when (part) {
                         is AgentContentPart.Text -> {
-                            contentArray.put(JSONObject().apply {
-                                put("type", "text")
-                                put("text", part.text)
-                            })
+                            contentArray.put(textBlock(part.text))
                         }
                         is AgentContentPart.ToolUse -> {
                             // Anthropic requires tool ids to match ^[a-zA-Z0-9_-]+$.
@@ -714,10 +713,7 @@ class AnthropicProvider(
                         }
                         is AgentContentPart.ToolResult -> {
                             val resultContent = JSONArray()
-                            resultContent.put(JSONObject().apply {
-                                put("type", "text")
-                                put("text", part.content)
-                            })
+                            resultContent.put(textBlock(part.content))
                             val imageData = part.imageData
                             val imageMimeType = part.imageMimeType
                             if (imageData != null && imageMimeType != null) {
@@ -727,14 +723,7 @@ class AnthropicProvider(
                                 // so replay doesn't 413.
                                 val safeBytes = ImageBudget.compressUnderBudget(imageData)
                                 val safeMime = if (safeBytes === imageData) imageMimeType else "image/jpeg"
-                                resultContent.put(JSONObject().apply {
-                                    put("type", "image")
-                                    put("source", JSONObject().apply {
-                                        put("type", "base64")
-                                        put("media_type", safeMime)
-                                        put("data", Base64.encodeToString(safeBytes, Base64.NO_WRAP))
-                                    })
-                                })
+                                resultContent.put(imageBlock(safeBytes, safeMime))
                             }
                             contentArray.put(JSONObject().apply {
                                 put("type", "tool_result")
@@ -750,14 +739,7 @@ class AnthropicProvider(
                             // ImageData). Composer already capped fresh sends.
                             val safeBytes = ImageBudget.compressUnderBudget(part.data)
                             val safeMime = if (safeBytes === part.data) part.mimeType else "image/jpeg"
-                            contentArray.put(JSONObject().apply {
-                                put("type", "image")
-                                put("source", JSONObject().apply {
-                                    put("type", "base64")
-                                    put("media_type", safeMime)
-                                    put("data", Base64.encodeToString(safeBytes, Base64.NO_WRAP))
-                                })
-                            })
+                            contentArray.put(imageBlock(safeBytes, safeMime))
                         }
                     }
                 }
@@ -773,19 +755,9 @@ class AnthropicProvider(
                         // Composer already runs ImageBudget; this arm does not.
                         val safeBytes = ImageBudget.compressUnderBudget(part.data)
                         val safeMime = if (safeBytes === part.data) part.mimeType else "image/jpeg"
-                        contentArray.put(JSONObject().apply {
-                            put("type", "image")
-                            put("source", JSONObject().apply {
-                                put("type", "base64")
-                                put("media_type", safeMime)
-                                put("data", Base64.encodeToString(safeBytes, Base64.NO_WRAP))
-                            })
-                        })
+                        contentArray.put(imageBlock(safeBytes, safeMime))
                     }
-                    contentArray.put(JSONObject().apply {
-                        put("type", "text")
-                        put("text", msg.content)
-                    })
+                    contentArray.put(textBlock(msg.content))
                     obj.put("content", contentArray)
                 } else if (echoThinking && msg.role == LLMMessage.Role.ASSISTANT) {
                     // [T-android-anthropic-thinking-echo] (issue #70) Assistant
@@ -798,10 +770,7 @@ class AnthropicProvider(
                         put("thinking", msg.reasoningContent ?: "")
                     })
                     if (msg.content.isNotEmpty()) {
-                        contentArray.put(JSONObject().apply {
-                            put("type", "text")
-                            put("text", msg.content)
-                        })
+                        contentArray.put(textBlock(msg.content))
                     }
                     obj.put("content", contentArray)
                 } else {
@@ -813,6 +782,59 @@ class AnthropicProvider(
         }
         return messagesArray
     }
+
+    /**
+     * [T-anthropic-beta-flags] The `anthropic-beta` set for one request.
+     *
+     * OAuth (Claude Code) mimics the real CLI — the backend reads the
+     * *combination* of anthropic-beta + UA + X-Stainless-* to decide CLI vs
+     * third-party and downgrades the latter. API-key / custom endpoints carry
+     * only the betas the request needs: oauth-2025-04-20 / claude-code-20250219
+     * signal Claude-Code-only surface and are rejected on plain API-key auth.
+     */
+    private fun anthropicBetaFlags(body: JSONObject): List<String> {
+        if (isOAuth) {
+            // [T-anthropic-redact-thinking] Deliberately OMIT
+            // "redact-thinking-2026-02-12": present, it redacts `thinking`
+            // plaintext (empty thinking + signature only). The CLI adds it only
+            // when `showThinkingSummaries` is unset/false (claude-code#31326);
+            // omitting is equivalent to true — pure UI visibility. Other betas stay.
+            return listOf(
+                "claude-code-20250219",
+                "oauth-2025-04-20",
+                "interleaved-thinking-2025-05-14",
+                "prompt-caching-scope-2026-01-05",
+                "effort-2025-11-24",
+                "context-management-2025-06-27",
+                "extended-cache-ttl-2025-04-11",
+            )
+        }
+        val flags = mutableListOf<String>()
+        if (body.has("thinking")) {
+            val isAdaptive = body.optJSONObject("thinking")?.optString("type") == "adaptive"
+            flags.add(if (isAdaptive) "effort-2025-11-24" else "interleaved-thinking-2025-05-14")
+        }
+        // [T-android-enhanced-cache] API-key path only carries the betas the
+        // body needs; the 1-hour cache TTL requires this flag. OAuth already
+        // lists it above, so it is only reachable on the non-OAuth branch.
+        if (enhancedCache) flags.add("extended-cache-ttl-2025-04-11")
+        return flags
+    }
+
+    /** [T-anthropic-image-block] One base64 `{"type":"image"}` content block, NO_WRAP. */
+    private fun imageBlock(bytes: ByteArray, mediaType: String): JSONObject =
+        JSONObject().apply {
+            put("type", "image")
+            put("source", JSONObject().apply {
+                put("type", "base64")
+                put("media_type", mediaType)
+                put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))
+            })
+        }
+
+    /** [T-anthropic-image-block] The plain `{"type":"text"}` sibling of [imageBlock]. */
+    private fun textBlock(text: String): JSONObject =
+        JSONObject().apply { put("type", "text"); put("text", text) }
 
     /**
      * Merge consecutive messages with the same role.
@@ -876,10 +898,7 @@ class AnthropicProvider(
                 }
             }
             is String -> {
-                out.add(JSONObject().apply {
-                    put("type", "text")
-                    put("text", content)
-                })
+                out.add(textBlock(content))
             }
         }
     }
@@ -1107,6 +1126,17 @@ class AnthropicProvider(
         val cleanBase = basePath.trimEnd('/').let {
             if (it.endsWith("/v1")) it.dropLast(3).trimEnd('/') else it
         }
+        // Factory already binds every provider family to its owning channel.
+        // Resolve the opt-in for EACH request: providers are memoized, so a
+        // settings change must not require rebuilding the provider to take effect.
+        // This selects identity headers only; OAuth auth, betas and system-prompt
+        // shaping still depend exclusively on the credential's isOAuth.
+        val channelId = SamplingIdentity.of(this)
+        val useClaudeCliFingerprint = isOAuth || (
+            channelId.isNotBlank() &&
+                ClientDisguisePrefs.clientForChannel(channelId) == DisguiseClients.CLAUDE_CODE.id
+        )
+
         val builder = Request.Builder()
             .url("$cleanBase/v1/messages")
             .post(bodyStr.toRequestBody("application/json".toMediaType()))
@@ -1114,51 +1144,16 @@ class AnthropicProvider(
             .header("content-type", "application/json")
 
         // OkHttp forbids multiple values for the same header slot via `.header(...)`,
-        // so build a combined anthropic-beta string and set it once. OAuth (Claude
-        // Code) mimics the real CLI — the backend reads the *combination* of
-        // anthropic-beta + UA + X-Stainless-* to decide CLI vs third-party and
-        // downgrades the latter. API-key / custom endpoints carry only the betas
-        // the request needs: oauth-2025-04-20 / claude-code-20250219 signal
-        // Claude-Code-only surface and are rejected on plain API-key auth.
-        val betaFlags = mutableListOf<String>()
-        if (isOAuth) {
-            // [T-anthropic-redact-thinking] Deliberately OMIT
-            // "redact-thinking-2026-02-12": present, it redacts `thinking`
-            // plaintext (empty thinking + signature only). The CLI adds it only
-            // when `showThinkingSummaries` is unset/false (claude-code#31326);
-            // omitting is equivalent to true — pure UI visibility. Other betas stay.
-            betaFlags.addAll(listOf(
-                "claude-code-20250219",
-                "oauth-2025-04-20",
-                "interleaved-thinking-2025-05-14",
-                "prompt-caching-scope-2026-01-05",
-                "effort-2025-11-24",
-                "context-management-2025-06-27",
-                "extended-cache-ttl-2025-04-11",
-            ))
-        } else if (body.has("thinking")) {
-            val isAdaptive = body.optJSONObject("thinking")?.optString("type") == "adaptive"
-            if (isAdaptive) {
-                betaFlags.add("effort-2025-11-24")
-            } else {
-                betaFlags.add("interleaved-thinking-2025-05-14")
-            }
-        }
-        // [T-android-enhanced-cache] API-key path only carries the betas the
-        // body needs; the 1-hour cache TTL requires this flag. OAuth already
-        // lists it above, so guard on !isOAuth to avoid a duplicate token.
-        if (enhancedCache && !isOAuth) {
-            betaFlags.add("extended-cache-ttl-2025-04-11")
-        }
+        // so build a combined anthropic-beta string and set it once.
+        val betaFlags = anthropicBetaFlags(body)
         if (betaFlags.isNotEmpty()) {
             builder.header("anthropic-beta", betaFlags.joinToString(","))
         }
 
-        // [GH#423][GH#301] Stainless / CLI fingerprint headers — only on OAuth.
-        // Same definition as the OAuth auth path: one registered client
-        // identity, one version source (ClaudeCliVersion), no second literal
-        // to forget when the backend's model gate moves.
-        if (isOAuth) {
+        // [GH#423][GH#301] One fingerprint/version source for OAuth auth, OAuth
+        // chat and explicitly bound Claude Code channels. Binding an API-key
+        // channel must not silently opt it into OAuth-only API capabilities.
+        if (useClaudeCliFingerprint) {
             builder.applyClaudeCliMimicryHeaders()
         }
 
@@ -1175,14 +1170,13 @@ class AnthropicProvider(
             builder.header("x-api-key", apiKey)
         }
 
-        // [T-provider-custom-user-agent] Applied last so a non-blank override
-        // wins over the OAuth claude-cli UA above. null/blank → branded Minis UA
-        // on the apiKey path, but on OAuth keep the claude-cli fingerprint: the
-        // backend pairs UA + X-Stainless-* and rejects calls whose UA doesn't
-        // match the registered client identity.
+        // [T-provider-custom-user-agent] Explicit non-blank override still wins.
+        // Otherwise retain the complete CLI fingerprint for OAuth AND bound
+        // channels; applying the Minis default here would undo their CLI UA.
+        // Unbound API-key channels retain the branded default.
         builder.applyUserAgentOverride(
             customUserAgent,
-            defaultUserAgent = if (isOAuth) null else com.openminis.app.provider.MinisUserAgent.DEFAULT,
+            defaultUserAgent = if (useClaudeCliFingerprint) null else com.openminis.app.provider.MinisUserAgent.DEFAULT,
         )
         // [GH#221] user headers last, same-name wins; [T-relay-accept-406] Accept sanitized per policy.
         for ((key, value) in AcceptHeaderPolicy.sanitizeChatAccept(extraHeaders)) {

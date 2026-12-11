@@ -38,7 +38,7 @@ class McpNativeToolMappingTest {
         assertEquals(ToolErrorCode.NETWORK_ERROR, r.errorCode)
         assertEquals("[CONNECTION_ERROR] connect failed", r.output)
         assertEquals("mcp call:git/get_diff", r.toolTitle)
-        assertTrue(r.recoveryHint!!.contains("Settings → MCP"))
+        assertTrue(r.recoveryHint!!.contains("verify external state before retrying"))
     }
 
     @Test

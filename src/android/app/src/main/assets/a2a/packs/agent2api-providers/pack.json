@@ -229,5 +229,8 @@
     "x86_64-apple-darwin": "bin/agent2api-providers",
     "aarch64-apple-darwin": "bin/agent2api-providers"
   },
-  "homepage": "https://github.com/ProvidersPlugin/Agent2Providers"
+  "homepage": "https://github.com/ProvidersPlugin/Agent2Providers",
+  "hostHooks": {
+    "android": "native-login.json"
+  }
 }

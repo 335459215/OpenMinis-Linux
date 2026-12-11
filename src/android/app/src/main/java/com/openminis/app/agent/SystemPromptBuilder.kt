@@ -179,8 +179,19 @@ object SystemPromptBuilder {
         }
 
         val trimmed = resolved.body.trim()
+        // [T-persona-can-be-empty] The user picked "no persona" in Settings →
+        // Agent → Soul. That is a decision, not a missing file: inject only the
+        // identity sentence and the response style, and skip the SOUL edit hint
+        // — the hint is a standing instruction ABOUT a persona, and telling the
+        // model "SOUL.md is your persona" in the same breath as honouring an
+        // empty one is how a model starts inventing a character it was told not
+        // to have.
         if (trimmed.isEmpty()) {
-            val result = identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
+            val result = if (resolved.scope == ResolvedPersonaPrompt.SCOPE_NONE) {
+                identityTrimmed + styleBlock(style) + "\n\n"
+            } else {
+                identityTrimmed + styleBlock(style) + "\n\n" + soulEditHint + "\n\n"
+            }
             if (cacheable) identityCache = IdentityCacheSlot(key, result)
             return result
         }

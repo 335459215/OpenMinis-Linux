@@ -25,13 +25,24 @@ class HeavyTaskAdmissionTest {
         assertFalse(SandboxResourceGate.isHeavy("grep -n \"a\\|b\" file"))
     }
 
+    /**
+     * [T-heavy-concurrency-default] This pins the GATE's serialization and
+     * cancellation semantics, so it asks for an explicit one-permit budget.
+     * It used to rely on the shipped default being 1; that default is now 4
+     * (sub-agents must be able to run heavy commands side by side), and a
+     * test that only passes because of a production default is a test of the
+     * default, not of the gate.
+     */
     @Test fun differentHeavyToolsShareOneBudgetAndCancellationReleasesIt() = runTest {
+        val one = { 1 to 1 }
         val hold = CompletableDeferred<Unit>()
-        val first = async { SandboxResourceGate.withCommandLock("jadx app.apk") { hold.await() } }
+        val first = async {
+            SandboxResourceGate.withCommandLock("jadx app.apk", limits = one) { hold.await() }
+        }
         runCurrent()
         var ran = false
         val second = async {
-            SandboxResourceGate.withCommandLock("./gradlew assembleDebug") { ran = true }
+            SandboxResourceGate.withCommandLock("./gradlew assembleDebug", limits = one) { ran = true }
         }
         runCurrent()
         assertFalse(ran)
@@ -44,12 +55,15 @@ class HeavyTaskAdmissionTest {
     }
 
     @Test fun cancelledWaiterNeverRunsAndPackageManagersShareTheHeavyBudget() = runTest {
+        val one = { 1 to 1 }
         val hold = CompletableDeferred<Unit>()
-        val first = async { SandboxResourceGate.withCommandLock("jadx app.apk") { hold.await() } }
+        val first = async {
+            SandboxResourceGate.withCommandLock("jadx app.apk", limits = one) { hold.await() }
+        }
         runCurrent()
         var ran = false
         val waiter = async {
-            SandboxResourceGate.withCommandLock("apt-get update") { ran = true }
+            SandboxResourceGate.withCommandLock("apt-get update", limits = one) { ran = true }
         }
         runCurrent()
         assertFalse(ran)

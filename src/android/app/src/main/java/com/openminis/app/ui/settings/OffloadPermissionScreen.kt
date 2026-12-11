@@ -14,7 +14,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Accessibility
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -325,7 +325,6 @@ fun OffloadPermissionScreen(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
     }
 
     if (showResetConfirm) {
@@ -503,7 +502,10 @@ private fun PermissionRow(
     Box {
         SettingsRow(
             title = toolTitle(tool),
-            subtitle = tool.toolName,
+            // [T-perm-no-tool-id-subtitle] 副标题原来是 `tool.toolName`
+            // （`calendar`、`session_read`），也就是内部标识符直接印给用户 ——
+            // 中文标题旁边挂一行英文小字，既不是说明也不可操作。行标题已经
+            // 说清这条权限是什么，删掉副标题。
             onClick = { expanded = true },
             // [T-android-perm-row-affordance] Same dropdown affordance as
             // AgentPolicyRow — this row opens the same tri-state menu, so it gets
@@ -565,6 +567,10 @@ private fun toolTitleRes(toolName: String): Int = when (toolName) {
     "location" -> R.string.perm_tool_location
     "clipboard" -> R.string.perm_tool_clipboard
     "contacts" -> R.string.perm_tool_contacts
+    // [T-session-read-has-a-name] `session_read` 是唯一一条默认 ASK_ONCE 的隐私
+    // 项（读别的会话），也必须有一个标题，否则这一行整行回退成英文
+    // `Read other chats` + `session_read`，夹在一列中文里。
+    com.openminis.app.sandbox.SessionAccessPolicy.GRANT -> R.string.perm_tool_session_read
     "photos" -> R.string.perm_tool_photos
     "a11y_cli" -> R.string.perm_tool_a11y_cli
     "shizuku_cli" -> R.string.perm_tool_shizuku_cli

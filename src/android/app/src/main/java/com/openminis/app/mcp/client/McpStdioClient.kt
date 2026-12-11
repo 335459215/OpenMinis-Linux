@@ -8,6 +8,9 @@ import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * [T-mcp-native] STDIO transport: an MCP server process running inside the
@@ -104,42 +107,60 @@ class McpStdioClient(
         val guestEnv: Map<String, String>,
     )
 
-    private val book = McpRequestBook(nowMs, schedule)
+    private class Connection(val target: StdioProcessTarget, val book: McpRequestBook, val release: () -> Unit) {
+        val ended = AtomicBoolean(false)
+        lateinit var writer: McpStdioWriter
+        lateinit var framing: McpJsonRpcLineReader
+    }
 
-    @Volatile private var target: StdioProcessTarget? = null
+    @Volatile private var connection: Connection? = null
     @Volatile private var initialized = false
-    @Volatile private var framing: McpJsonRpcLineReader? = null
-    private var writer: java.io.BufferedWriter? = null
-    private val lock = Any()
+    @Volatile private var disposed = false
+    private val initializeLock = ReentrantLock()
+    private val stateLock = Any()
 
-    private fun alive(): Boolean = target?.isAlive() == true
+    private fun alive(): Boolean = connection?.target?.isAlive() == true
 
     /** [T-mcp-stdio-cap] Occupies a live-server slot (process alive). */
     val isLive: Boolean get() = alive()
 
     /** [T-mcp-stdio-cap] A JSON-RPC request is in flight — not evictable. */
-    val isBusy: Boolean get() = book.isBusy
+    val isBusy: Boolean get() = connection?.book?.isBusy == true
 
-    private fun stderrSnapshot(): String = framing?.stderrSnapshot() ?: ""
+    private fun stderrSnapshot(): String = connection?.framing?.stderrSnapshot() ?: ""
 
     private fun startProcess() {
         stopProcess()
+        if (disposed) throw McpError(McpError.CONNECTION_ERROR, "stdio client closed")
+        val release = McpStdioCap.acquire()
         val t = try {
             targetFactory()
         } catch (e: McpError) {
+            release()
             throw e
         } catch (e: Exception) {
+            release()
             throw McpError(McpError.CONNECTION_ERROR, "failed to spawn '${spawn.argv.lastOrNull()}': ${e.message}")
         }
-        target = t
-        writer = t.stdin.bufferedWriter(StandardCharsets.UTF_8)
+        val current = Connection(t, McpRequestBook(nowMs, schedule), release)
+        try {
         val lines = McpJsonRpcLineReader(
             maxMessageBytes = maxMessageBytes,
             maxStderrBytes = maxStderrBytes,
-            onMessage = ::dispatchMessage,
+            onMessage = { dispatchMessage(current, it) },
             onError = { message -> AppLogger.warning("McpStdioClient", "[$serverName] $message") },
         )
-        framing = lines
+        current.framing = lines
+        current.writer = McpStdioWriter(t.stdin, serverName) {
+            stopConnection(current, force = true)
+        }
+        synchronized(stateLock) {
+            if (!disposed) connection = current
+        }
+        if (disposed) {
+            stopConnection(current, force = true)
+            throw McpError(McpError.CONNECTION_ERROR, "stdio client closed")
+        }
 
         // Reader thread: replies dispatch by id through the book; progress
         // notifications re-arm their request's deadline (pi handleMessage).
@@ -157,7 +178,7 @@ class McpStdioClient(
                 // The reader is the only writer of replies. Once it exits,
                 // every in-flight call must fail now instead of each waiting
                 // out its own timeout.
-                book.failAll("stdio reader exited")
+                stopConnection(current)
             }
         }, "mcp-stdio-$serverName-reader").apply { isDaemon = true; start() }
 
@@ -173,6 +194,11 @@ class McpStdioClient(
             } catch (_: Exception) {
             }
         }, "mcp-stdio-$serverName-stderr").apply { isDaemon = true; start() }
+        } catch (error: Exception) {
+            stopConnection(current, force = true)
+            if (error is McpError) throw error
+            throw McpError(McpError.CONNECTION_ERROR, "stdio pipe setup failed: ${error.javaClass.simpleName}")
+        }
     }
 
     /**
@@ -182,16 +208,16 @@ class McpStdioClient(
      * server→client requests are supported, so `notifications/cancelled`
      * from the server has nothing to abort).
      */
-    private fun dispatchMessage(obj: JSONObject) {
+    private fun dispatchMessage(current: Connection, obj: JSONObject) {
         val rawId = obj.opt("id")
         if (rawId != null && rawId != JSONObject.NULL && (obj.has("result") || obj.has("error"))) {
             // First reply wins; a duplicate for an already settled id is a
             // protocol violation and is dropped by the book.
-            McpJsonRpc.idKey(rawId)?.let { book.deliver(it, obj) }
+            McpJsonRpc.idKey(rawId)?.let { current.book.deliver(it, obj) }
             return
         }
         when (obj.optString("method", "")) {
-            "notifications/progress" -> handleProgress(obj.optJSONObject("params"))
+            "notifications/progress" -> handleProgress(current, obj.optJSONObject("params"))
             else -> Unit
         }
     }
@@ -201,12 +227,12 @@ class McpStdioClient(
      * invoke the caller's callback. A callback throw is logged, never allowed
      * to kill the reader.
      */
-    private fun handleProgress(params: JSONObject?) {
+    private fun handleProgress(current: Connection, params: JSONObject?) {
         if (params == null) return
         val token = McpJsonRpc.idKey(params.opt("progressToken")) ?: return
         val progress = params.optDouble("progress", Double.NaN)
         if (progress.isNaN()) return
-        val entry = book.progress(token) ?: return
+        val entry = current.book.progress(token) ?: return
         val total = params.optDouble("total", Double.NaN).takeUnless { it.isNaN() }
         val message = params.optString("message", "").takeIf { it.isNotEmpty() }
         val notification = McpProgress(progress, total, message, params)
@@ -218,7 +244,9 @@ class McpStdioClient(
     }
 
     private fun rpc(method: String, params: JSONObject?, options: McpRequestOptions?): JSONObject {
-        val t = target ?: throw McpError(McpError.CONNECTION_ERROR, "stdio server not running")
+        val current = connection ?: throw McpError(McpError.CONNECTION_ERROR, "stdio server not running")
+        val t = current.target
+        val book = current.book
         if (!t.isAlive()) {
             val err = stderrSnapshot().trim().take(2048)
             throw McpError(
@@ -241,7 +269,22 @@ class McpStdioClient(
             onProgress = onProgress,
             progressToken = if (onProgress != null) key else null,
             replies = LinkedBlockingQueue(),
+            absoluteTimeoutMs = options?.remainingBudgetMs()
+                ?: McpRequestBook.DEFAULT_ABSOLUTE_TIMEOUT_MS,
         )
+        val outbound = AtomicReference<McpStdioWriter.Frame?>()
+        val abandoned = AtomicBoolean(false)
+        fun abandon(reason: String) {
+            if (!abandoned.compareAndSet(false, true)) return
+            val frame = outbound.get()
+            if (frame != null && !frame.sent && !frame.discard()) {
+                // Partly written requests have an uncertain side effect. End the
+                // transport instead of replaying them on a replacement process.
+                stopConnection(current, force = true)
+            } else if (frame?.sent == true && pending.cancellable) {
+                sendCancelled(current, id, reason)
+            }
+        }
         // [T-mcp-abort-cancelled] Hand the caller the abort trigger as soon as
         // the request is queued. Firing it settles the call with ABORTED and —
         // initialize excepted, and only when the request had NOT already
@@ -250,10 +293,7 @@ class McpStdioClient(
         options?.let { opts ->
             opts.onAbortHandle?.let { register ->
                 register {
-                    val aborted = book.abort(key, opts.abortReason ?: "Aborted")
-                    if (aborted is McpRequestBook.AbortResult.Settled && aborted.entry.cancellable) {
-                        sendCancelled(id, opts.abortReason ?: "Aborted")
-                    }
+                    book.abort(key, opts.abortReason ?: "Aborted")
                 }
             }
         }
@@ -262,21 +302,17 @@ class McpStdioClient(
                 id, method,
                 if (onProgress != null) withProgressToken(params, id) else params,
             )
-            synchronized(lock) {
-                val w = writer ?: throw McpError(McpError.CONNECTION_ERROR, "stdin closed")
-                w.write(payload.toString())
-                w.newLine()
-                w.flush()
-            }
-            val outcome = awaitOutcome(pending, key, timeoutMs, method)
+            if (!pending.settled) outbound.set(current.writer.offer(payload.toString()))
+            val outcome = awaitOutcome(book, pending, key, timeoutMs, method)
             return when (outcome) {
                 is Outcome.Reply -> McpJsonRpc.unwrapResult(outcome.value)
                 is Outcome.Failed -> {
                     // [T-mcp-abort-cancelled] A deadline miss cancels the
                     // request on the server too (pi: timeout → cancelPending
                     // → notifications/cancelled, "Request timed out").
-                    if (outcome.error.code == McpError.TIMEOUT && pending.cancellable) {
-                        sendCancelled(id, McpRequestBook.TIMEOUT_REASON)
+                    if (outcome.error.code == McpError.TIMEOUT || outcome.error.code == McpError.ABORTED) {
+                        abandon(if (outcome.error.code == McpError.TIMEOUT)
+                            McpRequestBook.TIMEOUT_REASON else options?.abortReason ?: "Aborted")
                     }
                     throw outcome.error
                 }
@@ -287,6 +323,10 @@ class McpStdioClient(
                     "no reply to '$method' within ${timeoutMs / 1000}s",
                 )
             }
+        } catch (interrupted: InterruptedException) {
+            book.abort(key, options?.abortReason ?: "Cancelled by caller")
+            abandon(options?.abortReason ?: "Cancelled by caller")
+            throw interrupted
         } finally {
             book.remove(key)
         }
@@ -300,6 +340,7 @@ class McpStdioClient(
      * a chatty long call never times out, an idle one still does.
      */
     private fun awaitOutcome(
+        book: McpRequestBook,
         pending: McpRequestBook.Pending,
         key: String,
         initialWindowMs: Long,
@@ -307,8 +348,8 @@ class McpStdioClient(
     ): McpRequestBook.Outcome? {
         // pi armTimeout: a non-positive timeout never arms a deadline — the
         // call waits until the reply or the connection dies (failAll wakes it).
-        if (initialWindowMs <= 0) return pending.replies.take()
-        var window = initialWindowMs
+        var window = if (initialWindowMs > 0) initialWindowMs else
+            (pending.deadlineMs - nowMs()).coerceAtLeast(1)
         while (true) {
             val got = pending.replies.poll(window, TimeUnit.MILLISECONDS)
             if (got != null) return got
@@ -354,36 +395,44 @@ class McpStdioClient(
      * `cancelPending` sends it whenever the entry was still pending and
      * cancellable; send errors are logged, never propagated).
      */
-    private fun sendCancelled(requestId: Int, reason: String) {
+    private fun sendCancelled(current: Connection, requestId: Int, reason: String) {
         val params = JSONObject().apply {
             put("requestId", requestId)
             if (reason.isNotBlank()) put("reason", reason)
         }
-        runCatching { notify("notifications/cancelled", params) }
+        runCatching { notify(current, "notifications/cancelled", params) }
             .onFailure {
                 AppLogger.warning("McpStdioClient", "[$serverName] notifications/cancelled failed: ${it.message}")
             }
     }
 
     private fun notify(method: String, params: JSONObject? = null) {
-        val w = writer ?: return
-        runCatching {
-            synchronized(lock) {
-                w.write(McpJsonRpc.notification(method, params).toString())
-                w.newLine()
-                w.flush()
-            }
-        }
+        val current = connection ?: return
+        notify(current, method, params)
     }
 
-    override fun ensureInitialized() {
+    private fun notify(current: Connection, method: String, params: JSONObject? = null) {
+        current.writer.offer(McpJsonRpc.notification(method, params).toString())
+    }
+
+    override fun ensureInitialized() = ensureInitialized(null)
+
+    private fun ensureInitialized(options: McpRequestOptions?) {
         if (initialized && alive()) return
-        synchronized(lock) {
+        if (options == null) initializeLock.lockInterruptibly() else if (!initializeLock.tryLock(
+                options.remainingBudgetMs(), TimeUnit.MILLISECONDS,
+            )) throw McpError(McpError.TIMEOUT, "absolute MCP deadline exceeded while awaiting initialize")
+        try {
             if (initialized && alive()) return
             if (!alive()) startProcess()
             // initialize rides the startup timeout (defaultTimeoutMs) and is
             // never cancellable.
-            val result = rpc("initialize", McpJsonRpc.initializeParams(), null)
+            val result = try {
+                rpc("initialize", McpJsonRpc.initializeParams(), options)
+            } catch (error: Exception) {
+                stopProcess()
+                throw error
+            }
             // Server may negotiate a different version; we accept whatever it
             // answers (daemon.py parity) and keep the constant header value.
             val proto = result.optString("protocolVersion", McpJsonRpc.PROTOCOL_VERSION)
@@ -393,6 +442,8 @@ class McpStdioClient(
                 "McpStdioClient",
                 "[$serverName] initialized (protocol=$proto)",
             )
+        } finally {
+            initializeLock.unlock()
         }
     }
 
@@ -415,12 +466,13 @@ class McpStdioClient(
      * callback (whose notifications re-arm the deadline), and an abort handle
      * that sends `notifications/cancelled` on cancellation.
      */
-    fun callTool(tool: String, arguments: JSONObject, options: McpRequestOptions?): JSONObject {
-        ensureInitialized()
+    override fun callTool(tool: String, arguments: JSONObject, options: McpRequestOptions?): JSONObject {
+        val bounded = (options ?: McpRequestOptions()).withDeadline()
+        ensureInitialized(bounded)
         return rpc(
             "tools/call",
             JSONObject().apply { put("name", tool); put("arguments", arguments) },
-            options,
+            bounded,
         )
     }
 
@@ -428,15 +480,40 @@ class McpStdioClient(
         if (cursor == null) JSONObject() else JSONObject().put("cursor", cursor)
 
     private fun stopProcess() {
-        initialized = false
-        writer = null
-        val t = target
-        target = null
-        if (t == null) return
+        connection?.let { stopConnection(it) }
+    }
+
+    private fun stopConnection(current: Connection, force: Boolean = false) {
+        if (!current.ended.compareAndSet(false, true)) return
+        synchronized(stateLock) {
+            if (connection === current) {
+                connection = null
+                initialized = false
+            }
+        }
+        current.book.failAll("stdio connection closed; an in-flight tool outcome may be uncertain")
+        current.book.dispose()
+        val busyWriter = runCatching { current.writer.shutdown() }.getOrDefault(false)
+        val t = current.target
+        try {
+            terminate(t, force || busyWriter)
+        } finally {
+            McpStdioCap.releaseWhenExited(t, current.release)
+        }
+    }
+
+    private fun terminate(t: StdioProcessTarget, force: Boolean) {
         // [T-mcp-stdio-close-sequence] pi stdio.ts close(): close stdin FIRST
         // and give the server its grace window to exit on its own — a well
         // behaved server shuts down on EOF without ever seeing a signal. The
         // grace is capped by the close timeout (McpStdioClose.graceMs).
+        if (force) {
+            // A pipe close may itself wait on its blocked write monitor.
+            // Terminate the reader process first, independently of that monitor.
+            t.sigkill()
+            t.onTerminated(graceful = false)
+            return
+        }
         runCatching { t.stdin.close() }
         val grace = minOf(stdinCloseGraceMs, closeTimeoutMs)
         if (t.awaitExit(grace)) {
@@ -463,9 +540,7 @@ class McpStdioClient(
     }
 
     override fun close() {
-        synchronized(lock) {
-            stopProcess()
-            book.dispose()
-        }
+        disposed = true
+        stopProcess()
     }
 }

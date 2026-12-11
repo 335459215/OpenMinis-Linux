@@ -140,7 +140,16 @@ class ThinkingStableExpandTest {
         )
         assertTrue(
             "thinking block signature must skip the content-length term too",
-            "if (!isThinking) {\n                    blockSig = blockSig xor b.content.length.toLong()" in src,
+            // [T-chat-preview-overlays-split] The signature loop itself did
+            // not move; only its file neighbourhood did (tail overlays were
+            // extracted, shifting line numbers). Assert on the guarded xor
+            // pair without pinning the original indentation, which was an
+            // accident of the 16-space nesting that the extraction changed.
+            Regex(
+                "if \\(!isThinking\\) \\{\\s*" +
+                    "blockSig = blockSig xor b\\.content\\.length\\.toLong\\(\\)\\s*" +
+                    "blockSig \\*= 1099511628211L\\s*\\}",
+            ).containsMatchIn(src),
         )
         // [T-chat-screen-sections] 行渲染随四区块抽取迁至 ChatMessageListSection。
         assertTrue(

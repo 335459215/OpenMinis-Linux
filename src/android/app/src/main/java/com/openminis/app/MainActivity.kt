@@ -49,6 +49,7 @@ import com.openminis.app.config.KEY_LANGUAGE
 import com.openminis.app.ui.settings.KEY_LAUNCH_SESSION
 import com.openminis.app.ui.settings.KEY_THEME_MODE
 import com.openminis.app.config.PREF_APPEARANCE
+import com.openminis.app.i18n.normalizeAppLanguage
 import com.openminis.app.ui.settings.getAppearancePrefs
 import com.openminis.app.ui.settings.fontScaleForLevel
 import com.openminis.app.ui.settings.keepScreenAwakeEnabled
@@ -654,7 +655,12 @@ class MainActivity : ComponentActivity() {
 
     private fun applySavedLanguage() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val code = getSharedPreferences(PREF_APPEARANCE, MODE_PRIVATE).getString(KEY_LANGUAGE, "") ?: ""
+        // [T-two-locales-only] Only en/zh still have resources; a stale "ja"
+        // from an older build would be handed to the framework as-is and the
+        // app would come up in English with the picker showing nothing.
+        val code = normalizeAppLanguage(
+            getSharedPreferences(PREF_APPEARANCE, MODE_PRIVATE).getString(KEY_LANGUAGE, ""),
+        )
         val localeManager = getSystemService(LocaleManager::class.java) ?: return
         val desired = if (code.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(code)
         if (localeManager.applicationLocales.toLanguageTags() != desired.toLanguageTags()) {

@@ -26,6 +26,12 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import java.io.File
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * A2A 网关的前台服务：保活 + 悬浮小球。
@@ -55,6 +61,7 @@ class A2aKeepAliveService : Service() {
      * `ensureStarted` 内部有锁且最长等待 20s，放主线程会卡住悬浮球。
      */
     private val watchdog = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val probePolicy = A2aWatchdogPolicy()
     private val probeInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -64,14 +71,15 @@ class A2aKeepAliveService : Service() {
             if (A2aGateway.stopRequested || !A2aPrefs.gatewayWanted(this@A2aKeepAliveService)) return
             if (!A2aPrefs.keepAlive(this@A2aKeepAliveService)) return
             if (!probeInFlight.compareAndSet(false, true)) return
-            Thread {
+            val tick = this
+            serviceScope.launch {
                 try {
-                    if (A2aGateway.stopRequested) return@Thread
+                    if (A2aGateway.stopRequested) return@launch
                     val alive = A2aGateway.isRunning() || run {
-                        Thread.sleep(1200)
+                        delay(1200)
                         A2aGateway.isRunning()
                     }
-                    if (A2aGateway.stopRequested || !A2aPrefs.gatewayWanted(applicationContext)) return@Thread
+                    if (A2aGateway.stopRequested || !A2aPrefs.gatewayWanted(applicationContext)) return@launch
                     if (alive) {
                         probePolicy.healthy()
                     } else {
@@ -98,12 +106,12 @@ class A2aKeepAliveService : Service() {
                             A2aPrefs.keepAlive(applicationContext) &&
                             A2aPrefs.gatewayWanted(applicationContext)
                         ) {
-                            watchdog.removeCallbacks(this)
-                            watchdog.postDelayed(this, probePolicy.delayMs)
+                            watchdog.removeCallbacks(tick)
+                            watchdog.postDelayed(tick, probePolicy.delayMs)
                         }
                     }
                 }
-            }.start()
+            }
         }
     }
 
@@ -148,6 +156,7 @@ class A2aKeepAliveService : Service() {
             ACTION_STOP -> {
                 // 用户主动停止 = 持久意图：冷启动、开机广播、兜底闹钟都不得复活。
                 A2aPrefs.setGatewayWanted(this, false)
+                A2aGateway.stop()
                 // 用户主动停止：必须撤掉兜底闹钟，否则 10 分钟后 ACTION_WATCHDOG
                 // 会把刚停掉的服务又拉起来，用户以为「关不掉」。
                 cancelWatchdog(this)
@@ -418,6 +427,7 @@ class A2aKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         watchdog.removeCallbacks(watchdogTick)
         // 只在「用户已关掉保活」时撤闹钟；被系统回收时闹钟必须留着 ——
         // 它是服务被清掉之后唯一还能把自己叫醒的东西。

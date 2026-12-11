@@ -23,14 +23,16 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.PlayCircleOutline
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.Text
 import com.openminis.app.ui.components.EmptyStateHint
 import com.openminis.app.ui.components.MinisCenterTopBar
@@ -49,11 +51,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.openminis.app.ui.settings.SettingsSwitch
+import com.openminis.app.ui.navigation.LocalHomeTabRoot
 import com.openminis.app.R
+import com.openminis.app.automation.calendarDowToIso
+import com.openminis.app.automation.isoDaysLabel
 import com.openminis.app.scheduled.ScheduledRepeatMode
 import com.openminis.app.scheduled.ScheduledTask
 import com.openminis.app.scheduled.viewState
+import com.openminis.app.ui.settings.SettingsSwitch
 import com.openminis.app.util.IsoTime
 
 /**
@@ -79,10 +84,19 @@ fun ScheduledTasksScreen(
     onViewRuleRuns: (ruleId: String) -> Unit = {},
 ) {
     val context = LocalContext.current
+    // [T-tasks-root-no-back] This route is three things at once: the Tasks tab
+    // inside the home scaffold, and a destination the Tools list and the
+    // quick-action graph push on top of something else. Only the pushed case
+    // has anywhere to go back to; as a tab root the arrow led out of the app's
+    // primary navigation, which is not a place Back should land. The scaffold
+    // already knows which case this is (it resolves the tab from the route),
+    // so it publishes that fact instead of making every screen re-derive it.
+    val isHomeTabRoot = LocalHomeTabRoot.current
     val vm: ScheduledTasksViewModel = androidx.lifecycle.viewmodel.compose.viewModel(
         factory = ScheduledTasksViewModel.factory(context),
     )
     val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val runState by vm.runNowState.collectAsStateWithLifecycle()
     var pendingDelete by remember { mutableStateOf<ScheduledTask?>(null) }
     // [T-android-automation-rules] 0 = Timers (legacy list), 1 = Rules.
     var tab by remember { mutableStateOf(0) }
@@ -92,17 +106,29 @@ fun ScheduledTasksScreen(
             MinisCenterTopBar(
                 title = {
                     Text(
-                        stringResource(R.string.automation_title),
+                        // [T-tasks-one-name] The title used to read "自动化" while
+                        // the tab under it said "任务" — one screen, two names for
+                        // it, and the tab name is the one the user chose to get
+                        // here. The page is the Tasks hub; "automation" is how it
+                        // works, not what it is.
+                        stringResource(R.string.home_tab_tasks),
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.back),
-                        )
+                // [T-tasks-root-no-back] No arrow when this screen IS the tab
+                // root: there is nothing behind it inside the app, and an arrow
+                // that pops out of the tab bar is a dead end wearing a door.
+                navigationIcon = if (isHomeTabRoot) {
+                    {}
+                } else {
+                    {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back),
+                            )
+                        }
                     }
                 },
             )
@@ -158,6 +184,11 @@ fun ScheduledTasksScreen(
                         onClick = { onEditTask(task.id) },
                         onToggle = { vm.setEnabled(task.id, it) },
                         onEdit = { onEditTask(task.id) },
+                        // [T-run-now-lives-on-the-row] 行上的「立即运行」直接
+                        // 走 ViewModel，不再先进编辑页。
+                        onRunNow = { vm.runNow(task) },
+                        runNowEnabled = task.enabled &&
+                            runState?.status != ScheduledTasksViewModel.RunStatus.RUNNING,
                         onViewRuns = { onViewRuns(task.id) },
                         onDelete = { pendingDelete = task },
                     )
@@ -168,7 +199,7 @@ fun ScheduledTasksScreen(
 
     val toDelete = pendingDelete
     if (toDelete != null) {
-        androidx.compose.material3.AlertDialog(
+        com.openminis.app.ui.glass.GlassAlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text(stringResource(R.string.scheduled_task_delete_title)) },
             text = { Text(stringResource(R.string.scheduled_task_delete_body, toDelete.label)) },
@@ -196,6 +227,8 @@ private fun ScheduledTaskRow(
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
+    onRunNow: () -> Unit,
+    runNowEnabled: Boolean,
     onViewRuns: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -263,7 +296,20 @@ private fun ScheduledTaskRow(
                 }
             }
             Spacer(Modifier.width(8.dp))
+            // [T-toggle-lives-on-the-row] 启用/停用是列表上要能一眼改的状态，
+            // 所以开关就长在行尾。原来这个行只把 onToggle 传进来、没有渲染
+            // 任何控件，等于定时任务一旦建好就再也停不下来（编辑页也没有
+            // 开关）——那是个洞，不是留白。「立即运行」退到 ⋮ 菜单里，行尾
+            // 只留一个操作位，避免三个控件挤在一起把标题压成省略号。
             SettingsSwitch(checked = task.enabled, onCheckedChange = onToggle)
+            IconButton(onClick = { menuExpanded = true }) {
+                Icon(
+                    Icons.Filled.MoreVert,
+                    contentDescription = stringResource(R.string.filebrowser_more_action),
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
 
         // [T-android-scheduled-tasks-run-records] Long-press menu: Edit / Run
@@ -272,6 +318,12 @@ private fun ScheduledTaskRow(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
         ) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text(stringResource(R.string.scheduled_task_run_now)) },
+                leadingIcon = { Icon(Icons.Outlined.PlayCircleOutline, contentDescription = null) },
+                enabled = runNowEnabled,
+                onClick = { menuExpanded = false; onRunNow() },
+            )
             androidx.compose.material3.DropdownMenuItem(
                 text = { Text(stringResource(R.string.scheduled_task_menu_edit)) },
                 leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
@@ -299,32 +351,42 @@ private fun ScheduledTaskRow(
 }
 
 /**
- * First card line: repeat pattern + time. The repeat words stay hardcoded
- * (pre-existing, mirrored by the editor's own labels) — the status line below
- * carries the localized run-count / next-fire / terminal state.
+ * First card line: repeat pattern + time.
+ *
+ * [T-trigger-summary-l10n] This used to hardcode "Once / Daily / Weekdays /
+ * Every 3h", so a Chinese UI showed English on the most prominent line of
+ * every card. It is composed now, and the wording matches the automation rule
+ * rows (see `automation/TriggerSummary.kt`) so the two lists read alike.
  */
+@Composable
 internal fun formatScheduleSummary(task: ScheduledTask): String {
     val time = "%02d:%02d".format(task.timeOfDayHour, task.timeOfDayMinute)
     val repeat = when (task.repeatMode) {
-        ScheduledRepeatMode.ONCE -> "Once"
-        ScheduledRepeatMode.DAILY -> "Daily"
-        ScheduledRepeatMode.WEEKDAYS -> "Weekdays"
+        ScheduledRepeatMode.ONCE -> stringResource(R.string.scheduled_task_repeat_once)
+        ScheduledRepeatMode.DAILY -> stringResource(R.string.scheduled_task_repeat_daily)
+        ScheduledRepeatMode.WEEKDAYS -> stringResource(R.string.scheduled_task_repeat_weekdays)
         ScheduledRepeatMode.CUSTOM -> {
-            val days = task.customDays.sorted().joinToString(",") { dowShort(it) }
-            if (days.isBlank()) "Custom" else days
+            if (task.customDays.isEmpty()) {
+                stringResource(R.string.scheduled_task_repeat_custom)
+            } else {
+                isoDaysLabel(task.customDays.map { calendarDowToIso(it) })
+            }
         }
-        ScheduledRepeatMode.CRON -> task.cronSpec ?: "Cron"
+        ScheduledRepeatMode.CRON -> task.cronSpec
+            ?: stringResource(R.string.scheduled_task_repeat_cron)
         ScheduledRepeatMode.INTERVAL -> {
             val m = task.intervalMinutes
             when {
-                m > 0 && m % 1440L == 0L -> "Every ${m / 1440L}d"
-                m > 0 && m % 60L == 0L -> "Every ${m / 60L}h"
-                m > 0 -> "Every ${m}m"
-                else -> "Interval"
+                m > 0 && m % 1440L == 0L ->
+                    stringResource(R.string.automation_trigger_every_days, (m / 1440L).toInt())
+                m > 0 && m % 60L == 0L ->
+                    stringResource(R.string.automation_trigger_every_hours, (m / 60L).toInt())
+                m > 0 -> stringResource(R.string.automation_trigger_every_minutes, m.toInt())
+                else -> stringResource(R.string.scheduled_task_repeat_interval)
             }
         }
     }
-    return "$repeat $time"
+    return stringResource(R.string.automation_trigger_weekly_at, repeat, time)
 }
 
 /**
@@ -354,13 +416,3 @@ internal fun statusLine(task: ScheduledTask): String {
     return parts.joinToString(" · ")
 }
 
-private fun dowShort(dow: Int): String = when (dow) {
-    java.util.Calendar.SUNDAY -> "Sun"
-    java.util.Calendar.MONDAY -> "Mon"
-    java.util.Calendar.TUESDAY -> "Tue"
-    java.util.Calendar.WEDNESDAY -> "Wed"
-    java.util.Calendar.THURSDAY -> "Thu"
-    java.util.Calendar.FRIDAY -> "Fri"
-    java.util.Calendar.SATURDAY -> "Sat"
-    else -> ""
-}

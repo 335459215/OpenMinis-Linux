@@ -27,6 +27,9 @@
     <string name="memory_persona_scope_provider">Provider: %1$s</string>
     <string name="memory_persona_scope_builtin">Built-in default</string>
     <string name="memory_persona_scope_global">Global selection</string>
+    <!-- [T-persona-can-be-empty] The context sheet must be able to say that
+         nothing at all is being injected, instead of reporting a filename. -->
+    <string name="memory_persona_scope_none">No persona</string>
     <string name="memory_section_diary">Memory Diary</string>
     <string name="memory_section_diary_footer">Daily logs in this session\'s memory folder. The three most recent are injected in full; older days are listed as an index you can search.</string>
     <string name="memory_section_diagnostic">Diagnostics</string>
@@ -212,6 +215,9 @@
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_appearance_subtitle">Theme, font size, and display</string>
     <string name="settings_section_agent_runtime">Agent Runtime</string>
+    <!-- [T-runtime-section-names] Card names for the two groups on Agent Runtime. -->
+    <string name="settings_group_compaction">Compaction</string>
+    <string name="settings_group_retry">Retries</string>
     <string name="settings_auto_retry">Auto-retry on disconnect</string>
     <string name="settings_auto_retry_subtitle">Retry automatically when the gateway or model connection drops</string>
     <string name="settings_auto_retry_off_subtitle">Off — errors surface immediately</string>
@@ -234,7 +240,7 @@
     <string name="settings_multi_agent_max">Max concurrent sub-agents</string>
     <string name="settings_multi_agent_max_subtitle">Up to %1$d teammates in one turn</string>
     <string name="settings_multi_agent_attempts">Sub-agent retry attempts</string>
-    <string name="settings_multi_agent_attempts_subtitle">Up to %1$d attempts on transient endpoint errors (1 = no retry; retries rotate pool endpoints)</string>
+    <string name="settings_multi_agent_attempts_subtitle">Up to %1$d attempts on transient endpoint errors</string>
     <string name="settings_multi_agent_decrease">Decrease</string>
     <string name="settings_multi_agent_increase">Increase</string>
     <string name="settings_multi_agent_footer_dispatch">The main chat model is the coordinator. It decomposes, dispatches, accepts and summarizes — it should not do all the work itself. Independent tasks run in parallel; dependent phases wait for acceptance. Sub-agent turn budget is assigned by the coordinator per task (simple ≈ 10, complex 40–60) with a fixed 200-turn runaway guard, and is not user-adjustable.</string>
@@ -314,10 +320,16 @@
     <string name="plugin_market_loading">Loading catalog…</string>
     <string name="plugin_market_empty">No remote plugins. Check network and retry.</string>
     <string name="plugin_market_api_key">API key</string>
+    <!-- [T-plugin-market-counts] Counts and the key badge are part of a
+         sentence a user reads, not wire identifiers: a Chinese screen was
+         ending every row with " · 2 tools" and " · API key". -->
+    <string name="plugin_market_tools_count">%1$d tools</string>
+    <string name="plugin_market_params_count">%1$d params</string>
+    <string name="plugin_market_api_key_badge">API key</string>
     <string name="plugin_market_install">Install</string>
     <string name="plugin_market_config_trust_note">Connector credentials and private-network access are bound to its endpoint and API definition; changed configurations must be reviewed and reinstalled.</string>
     <string name="settings_collab_roles_section">Catalog roles</string>
-    <string name="settings_collab_roles_footer">Pass these names as spawn_agent role to inject focus, do-not, when-silent, and who-to-ask routing. Tap a custom role to edit or delete; new roles with the same name shadow built-ins.</string>
+    <string name="settings_collab_roles_footer">Tap a custom role to edit or delete. A same-name custom role overrides the built-in; * marks custom roles.</string>
     <string name="settings_collab_roles_import_mindmap">Import mind map team</string>
     <string name="settings_collab_roles_import_mindmap_subtitle">Paste a Mermaid mindmap or indented tree, preview roles, then add them to the catalog</string>
     <string name="settings_collab_roles_import_title">Import team from mind map</string>
@@ -388,12 +400,6 @@
     <string name="voice_error_unknown">Voice recognition failed: %1$s</string>
     <string name="voice_service_hidden_badge">Hidden</string>
     <string name="add_provider_voice_chat_providers">Voice Chat Providers</string>
-    <string name="zen_restore_section">Recovery</string>
-    <string name="free_lane_restore_title">Restore %1$s</string>
-    <string name="zen_restore_subtitle">Put back the built-in free provider and refetch its models</string>
-    <string name="free_lane_preset_subtitle">Built-in free lane — no API key needed</string>
-    <string name="zen_deleted_models_title">Restore deleted free models (%1$d)</string>
-    <string name="zen_deleted_models_subtitle">Undo the deletions recorded on this provider</string>
     <string name="add_provider_voice_templates_footer">Speech-to-text and text-to-speech vendors. The provider type and base URL are prefilled — just add your API key.</string>
     <string name="add_provider_voice_capability_tts">Speech synthesis (TTS)</string>
     <string name="add_provider_voice_capability_asr">Speech recognition (ASR)</string>
@@ -502,6 +508,11 @@
     <string name="soul_prompt_select">Active prompt</string>
     <string name="soul_prompt_tap_to_edit">Tap to view or edit</string>
     <string name="soul_prompt_follow_default">Follow default (%1$s)</string>
+    <!-- [T-persona-can-be-empty] The explicit "no persona" choice. Not a file:
+         it clears both the personality paragraph and the prompt file, leaving
+         only the identity sentence in the system prompt. -->
+    <string name="soul_prompt_none">No persona</string>
+    <string name="soul_prompt_none_subtitle">No personality text is sent to the model</string>
     <string name="soul_prompt_import_ok">Imported %1$s</string>
     <string name="soul_prompt_import_error_title">Couldn\'t import</string>
     <string name="soul_prompt_import_bad_type">Pick a .md or .txt file.</string>
@@ -553,6 +564,12 @@
     <string name="settings_auto_new_session_threshold_subtitle">Counted separately for each chat</string>
     <string name="settings_auto_new_session_dialog_body">Choose how many successful compactions should trigger a fresh chat.</string>
     <string name="settings_auto_new_session_times">%1$d times</string>
+    <string name="settings_round_compact_enabled">Compact by major rounds</string>
+    <string name="settings_round_compact_enabled_subtitle">Independent of the token-based compact toggle. At a 100-turn limit, prefer a completed-stage boundary from about turn 80 and reserve handoff by turn 90. Failed compaction keeps existing history, but summaries can omit details; this is not lossless.</string>
+    <string name="settings_round_compact_limit">Major-round turn limit</string>
+    <string name="settings_round_compact_limit_subtitle">Maximum agent turns per major round (one user request), from 20 to 1000; default 100. The global safety cap still applies.</string>
+    <string name="settings_round_compact_safety_subtitle">The existing global agent-turn safety cap remains in force.</string>
+    <string name="settings_round_compact_history_subtitle">If compaction fails, existing history is kept. Summaries may still omit details, so this is not a lossless guarantee.</string>
     <string name="settings_compact_threshold">Auto-compact threshold</string>
     <string name="settings_compact_threshold_subtitle">Compress context when this share is reached</string>
     <string name="settings_compact_threshold_dialog_body">Drag to choose when automatic context compression starts (50–95%).</string>
@@ -843,9 +860,9 @@
     <string name="browser_settings_engine_above">Newer than %1$s — forward compatible.</string>
     <string name="browser_settings_engine_unknown">Version unknown — feature-detected compatibility.</string>
     <string name="browser_settings_engine_update">Update System WebView</string>
-    <string name="browser_engine_stale">WebView kernel Chrome/%1$s is %2$d majors behind. Update for the newest web features.</string>
+    <string name="browser_engine_stale">WebView kernel %1$s, %2$d majors behind target Chrome/%3$d. Update to unlock the newest web features.</string>
     <string name="browser_engine_stale_action">Update kernel</string>
-    <string name="browser_settings_engine_shared">browser_use and the in-app browser share this kernel.</string>
+    <string name="browser_settings_engine_shared">Browser automation tools use this kernel as well.</string>
     <string name="browser_settings_user_agent">User Agent</string>
     <string name="browser_settings_ua_mobile_chrome">Mobile Chrome (Android)</string>
     <string name="browser_settings_ua_desktop_chrome">Desktop Chrome (Linux)</string>
@@ -854,6 +871,7 @@
     <string name="browser_settings_apply">Apply</string>
     <string name="browser_settings_idle_timeout">Idle Tab Timeout</string>
     <string name="browser_settings_idle_timeout_desc">Unused tabs are closed after this many minutes to free memory.</string>
+    <string name="browser_settings_idle_timeout_meta">Default %1$d, range %2$d–%3$d.</string>
     <string name="browser_settings_minutes_label">Minutes</string>
     <string name="browser_settings_cookies_title">Cookies &amp; Website Data</string>
     <string name="browser_settings_filter_by_domain">Filter by domain</string>
@@ -1025,7 +1043,6 @@
     <string name="env_var_error_invalid_key">Must start with a letter, use only letters/numbers/underscores</string>
     <string name="env_var_error_duplicate">A variable with this name already exists</string>
     <string name="log_title">Logs</string>
-    <string name="log_section_logging">Logging</string>
     <string name="log_section_logging_footer">When enabled, all console output is captured to daily log files in the app\'s private storage.</string>
     <string name="log_enable_switch">Enable Logging</string>
 
@@ -1129,6 +1146,7 @@
     <string name="perm_tool_clipboard">Clipboard</string>
     <string name="perm_tool_contacts">Contacts</string>
     <string name="perm_tool_photos">Photos</string>
+    <string name="perm_tool_session_read">Read other chats</string>
 
     <!-- T322: Shizuku permission walkthrough -->
     <string name="shizuku_title">Shizuku</string>
@@ -1260,7 +1278,7 @@
     <string name="storage_clearing_status">Clearing…</string>
     <string name="storage_clear_session_button">Clear Session Files</string>
     <string name="storage_clear_confirm_title">Clear Session Files?</string>
-    <string name="usage_title">Usage</string>
+    <string name="usage_title">Token Usage</string>
     <string name="usage_section_total">Total Usage</string>
     <string name="usage_range_today">Today</string>
     <string name="usage_range_7d">Last 7 Days</string>
@@ -1398,42 +1416,41 @@
     <string name="provider_detail_codex_fingerprint">Codex client fingerprint</string>
     <string name="provider_detail_codex_fingerprint_footer">Send Codex-official client identity (originator, User-Agent, session-id, x-codex-app-version, x-codex-turn-metadata) so relays that only admit official Codex clients accept this provider. Turn this on for sub2api / codex2api / new-api relays that answer 403 “This account only allows Codex official clients”. Off by default; requests are byte-identical to before until you enable it.</string>
     <!-- [T-client-disguise-app-level] App-level client disguise (Settings row + screen). -->
-    <string name="client_disguise_title">客户端伪装</string>
-    <string name="client_disguise_subtitle">让渠道以官方客户端身份出站</string>
-    <string name="client_disguise_master">启用客户端伪装</string>
-    <string name="client_disguise_master_footer">总开关。关闭时下面的客户端与渠道绑定全部保留但不生效。</string>
-    <string name="client_disguise_clients_header">可伪装客户端</string>
-    <string name="client_disguise_clients_footer">勾选的客户端才会出现在下方的客户端抽屉里。</string>
-    <string name="client_disguise_clients_count">已选 %1$d 个客户端</string>
-    <string name="client_disguise_bind_header">渠道绑定</string>
-    <string name="client_disguise_bind_footer">每个渠道只能伪装一种客户端。切换左侧客户端，右侧列表随之变化。</string>
-    <string name="client_disguise_pick_client">选择客户端</string>
-    <string name="client_disguise_pick_channel">选择渠道</string>
-    <string name="client_disguise_no_client_selected">先选择客户端</string>
-    <string name="client_disguise_no_channels">暂无可用渠道</string>
-    <string name="client_disguise_taken_by">已被 %1$s 占用</string>
-    <string name="client_disguise_unbound">未绑定</string>
+    <string name="client_disguise_title">Client disguise</string>
+    <string name="client_disguise_subtitle">Send providers out as an official client</string>
+    <string name="client_disguise_master">Enable client disguise</string>
+    <string name="client_disguise_master_footer">Master switch. When off, the client and provider bindings below are kept but do not apply.</string>
+    <string name="client_disguise_clients_header">Clients to disguise as</string>
+    <string name="client_disguise_clients_footer">Only checked clients appear in the client drawer below.</string>
+    <string name="client_disguise_clients_count">%1$d clients selected</string>
+    <string name="client_disguise_bind_header">Provider binding</string>
+    <string name="client_disguise_bind_footer">Each provider can only disguise as one client. Switch the client on the left and the list on the right follows.</string>
+    <string name="client_disguise_pick_client">Choose a client</string>
+    <string name="client_disguise_pick_channel">Choose a provider</string>
+    <string name="client_disguise_no_channels">No providers available</string>
+    <string name="client_disguise_taken_by">Taken by %1$s</string>
+    <string name="client_disguise_unbound">Not bound</string>
     <!-- [T-client-disguise-app-level] Keys consumed by ui/settings/ClientDisguiseScreen.kt
          (teammate B's screen). Kept next to the block above so the screen and the
          Settings row stay in sync; remove the unused aliases once the screen's
          final key set is settled. -->
-    <string name="client_disguise_section_master">客户端伪装</string>
-    <string name="client_disguise_master_title">启用客户端伪装</string>
-    <string name="client_disguise_master_subtitle">关闭后保留所有客户端与渠道绑定，但不生效</string>
-    <string name="client_disguise_section_clients">可伪装客户端</string>
-    <string name="client_disguise_section_binding">渠道绑定</string>
-    <string name="client_disguise_clients_selected_count">已选 %1$d 个客户端</string>
-    <string name="client_disguise_clients_row_hint">点按展开或收起客户端列表</string>
-    <string name="client_disguise_clients_none">还没有可选客户端</string>
-    <string name="client_disguise_picker_client">客户端</string>
-    <string name="client_disguise_picker_client_placeholder">先选择客户端</string>
-    <string name="client_disguise_picker_channel">渠道</string>
-    <string name="client_disguise_picker_channel_placeholder">先选择客户端</string>
-    <string name="client_disguise_channel_empty">暂无可用渠道</string>
-    <string name="client_disguise_channel_none_bound">未绑定</string>
-    <string name="client_disguise_channel_bound_count">已绑定 %1$d 个渠道</string>
-    <string name="client_disguise_binding_footer">每个渠道只能伪装一种客户端。切换左侧客户端，右侧列表随之变化。</string>
-    <string name="client_disguise_channel_taken">已被 %1$s 占用</string>
+    <string name="client_disguise_section_master">Client disguise</string>
+    <string name="client_disguise_master_title">Enable client disguise</string>
+    <string name="client_disguise_master_subtitle">When off, all client and provider bindings are kept but do not apply</string>
+    <string name="client_disguise_section_clients">Clients to disguise as</string>
+    <string name="client_disguise_section_binding">Provider binding</string>
+    <string name="client_disguise_clients_selected_count">%1$d clients selected</string>
+    <string name="client_disguise_clients_row_hint">Tap to expand or collapse the client list</string>
+    <string name="client_disguise_clients_none">No clients to choose yet</string>
+    <string name="client_disguise_picker_client">Client</string>
+    <string name="client_disguise_picker_client_placeholder">Not selected</string>
+    <string name="client_disguise_picker_channel">Provider</string>
+    <string name="client_disguise_picker_channel_placeholder">Choose a client first</string>
+    <string name="client_disguise_channel_empty">No providers available</string>
+    <string name="client_disguise_channel_none_bound">Not bound</string>
+    <string name="client_disguise_channel_bound_count">%1$d providers bound</string>
+    <string name="client_disguise_binding_footer">Each provider can only disguise as one client. Switch the client on the left and the list on the right follows.</string>
+    <string name="client_disguise_channel_taken">Taken by %1$s</string>
     <string name="provider_detail_status">Status</string>
     <string name="provider_detail_enabled">Enabled</string>
     <string name="provider_detail_refresh_models">Refresh Models</string>
@@ -1451,10 +1468,7 @@
     <string name="common_remove">Remove</string>
     <string name="provider_detail_set_manual_bearer_token">Set Manual Bearer Token</string>
     <string name="add_provider_choose_provider">Choose Provider</string>
-    <string name="add_provider_you_can_add_multiple_instances_of_the_sa">You can add multiple instances of the same provider (e.g. work and personal accounts). OpenAI and Anthropic also work with compatible third-party endpoints — set a custom API Base URL after choosing the matching protocol.</string>
     <string name="add_provider_auth_method">Auth Method</string>
-    <string name="add_provider_choose_authentication">Choose Authentication</string>
-    <string name="add_provider_pick_the_auth_method_that_matches_your_a">Pick the auth method that matches your account. OAuth signs in via the provider\'s web flow; API Key uses a key from your account dashboard.</string>
     <string name="add_provider_identity">Identity</string>
     <string name="add_provider_the_label_is_shown_in_the_provider_list_">The label is shown in the provider list and model picker.</string>
     <string name="add_provider_credential">Credential</string>
@@ -1464,6 +1478,13 @@
     <string name="add_provider_endpoint_gemini_hint">Leave empty to use the default Google endpoint. Enter the full base URL including version path.</string>
     <string name="add_provider_endpoint_default_v1_hint">Leave empty to use the default endpoint. \"/v1\" is appended automatically — enter the base host only.</string>
     <string name="add_provider_endpoint_verbatim_hint">The URL is used verbatim. Include the full path up to (but not including) the endpoint.</string>    <string name="add_provider_custom_api_base_optional">Custom API Base (Optional)</string>
+    <!-- [T-add-provider-three-groups] 自定义中转 has no vendor to inherit a
+         default endpoint from, so its endpoint field is required and cannot
+         reuse the "leave empty to use the default" copy above. -->
+    <string name="add_provider_custom_api_base_required">API Base</string>
+    <string name="add_provider_custom_relay_endpoint_hint">Required. \"/v1\" is appended automatically.</string>
+    <!-- [T-custom-relay-footer-follows-toggle] Same field, opposite behaviour. -->
+    <string name="add_provider_custom_relay_endpoint_hint_verbatim">Required. Auto-append is off — type prefixes such as \"/v1\" into the URL yourself.</string>
     <string name="add_provider_authentication">Authentication</string>
     <string name="add_provider_sign_in_succeeded_the_token_is_stored_in">Sign-in succeeded. The token is stored in encrypted storage. Tap Save to add the provider.</string>
     <string name="add_provider_authenticated">Authenticated</string>
@@ -1710,8 +1731,8 @@
     <string name="settings_dynamic_island_oem_footer">This system\'s own island rebuilds timers, progress bars and live-update notifications inside the system UI. Left running, that leaks until the system UI restarts. The switch still shows task status and replaces the floating overlay, but does not send a timer, progress bar or promotion flag.</string>
     <string name="settings_dynamic_island_unsupported">Your current system version doesn\'t support Live Updates yet (requires Android 16+ with the feature enabled).</string>
     <!-- [T-android-hyperos-island] Xiaomi HyperOS first-party island footer. -->
-    <string name="settings_dynamic_island_hyperos_footer">Shows agent status on the Xiaomi HyperOS 超级岛. Requires the focus-notification permission for this app (system settings → notifications); without it the island stays off and a quiet notification row is used instead.</string>
-    <string name="settings_dynamic_island_hyperos_unsupported">This Xiaomi system doesn\'t expose the 超级岛 protocol (requires HyperOS with island support).</string>
+    <string name="settings_dynamic_island_hyperos_footer">Shows agent status on the Xiaomi HyperOS Super Island. Requires the focus-notification permission for this app (system settings → notifications); without it the island stays off and a quiet notification row is used instead.</string>
+    <string name="settings_dynamic_island_hyperos_unsupported">This Xiaomi system doesn\'t expose the Super Island protocol (requires HyperOS with island support).</string>
 
     <!-- T182 agent loop section i18n -->
     <string name="agent_loop_section_title">Models Minis Ultra Can Call at Runtime</string>
@@ -2248,7 +2269,7 @@
     <string name="lifecycle_hooks_help_body">Each script receives MINIS_HOOK_EVENT, MINIS_HOOK_SESSION_ID and MINIS_HOOK_DETAIL. Scripts are one-shot PRoot processes: /proc of other commands is not visible across invocations and flock is unreliable, so use files for cross-run state. OnResponse fires once per completed agent reply; OnSessionEnd fires when the chat is deleted.</string>
     <!-- [GH#511] sandbox boot hook master switch (agent-writable /var/minis/boot.sh). -->
     <string name="boot_hook_section">Boot hook</string>
-    <string name="boot_hook_enable">Run /var/minis/boot.sh at startup</string>
+    <string name="boot_hook_enable">Run boot.sh at startup</string>
     <string name="boot_hook_enable_sub">Executes in the sandbox after the Linux rootfs boots</string>
     <string name="boot_hook_footer">Off by default. This path is inside the writable sandbox, so any shell-capable agent can replace the script — enabling this lets such a file run silently on every launch. The switch is checked again immediately before execution, and the script\'s first-seen time plus size/mtime changes are written to the app log. Takes effect at the next launch.</string>
     <string name="boot_hook_last_status">Last run</string>
@@ -2401,8 +2422,18 @@
     <string name="scheduled_task_field_repeat">Repeat</string>
     <string name="scheduled_task_field_prompt">Prompt</string>
     <string name="scheduled_task_field_prompt_hint">What should the assistant do when this fires?</string>
+    <!-- [T-prompt-hint-behind-help] Variable list shown behind the ? on the
+         prompt row; newlines are real lines so aapt never sees a \n escape. -->
+    <string name="scheduled_task_prompt_help">The prompt is sent to the assistant as written. To tell it what day it is, or when this task last ran, put these in the prompt and they are replaced at fire time:</string>
+    <string name="scheduled_task_prompt_help_date">{{date}} date</string>
+    <string name="scheduled_task_prompt_help_time">{{time}} time of day</string>
+    <string name="scheduled_task_prompt_help_datetime">{{datetime}} date and time</string>
+    <string name="scheduled_task_prompt_help_weekday">{{weekday}} weekday</string>
+    <string name="scheduled_task_prompt_help_last_fired">{{last_fired}} when it last ran</string>
+    <string name="scheduled_task_prompt_help_last_fired_ago">{{last_fired_ago}} how long ago that was</string>
+    <string name="scheduled_task_prompt_help_task_label">{{task_label}} the name of this task</string>
+    <string name="scheduled_task_prompt_help_footer">Braces it does not recognise are left alone.</string>
     <!-- [GH#201] Template variables + automatic fire-time date prefix. -->
-    <string name="scheduled_task_prompt_template_hint">The current date/time and last run are added automatically. You can also use {{date}}, {{time}}, {{datetime}}, {{weekday}}, {{last_fired}}, {{last_fired_ago}} and {{task_label}}.</string>
     <string name="scheduled_task_repeat_once">Once</string>
     <string name="scheduled_task_repeat_daily">Daily</string>
     <string name="scheduled_task_repeat_weekdays">Weekdays</string>
@@ -2428,6 +2459,8 @@
     <string name="scheduled_task_pick_message">Choose a message…</string>
     <string name="scheduled_task_field_model">Model</string>
     <string name="scheduled_task_model_default">App default</string>
+    <string name="scheduled_task_missing_target">Choose which chat this task acts on first.</string>
+    <string name="scheduled_task_missing_prompt">Write what the assistant should do when it fires first.</string>
     <string name="scheduled_task_field_active_window">Active window (optional)</string>
     <string name="scheduled_task_field_start_date">Start</string>
     <string name="scheduled_task_field_end_date">End</string>
@@ -2452,7 +2485,7 @@
 <string name="scheduled_task_state_ended">Finished</string>
 <string name="scheduled_task_state_paused">Paused</string>
 <string name="scheduled_task_field_permission">New chat permission</string>
-<string name="scheduled_task_field_workspace">Workspace</string>
+<string name="scheduled_task_field_session_group">Session group</string>
 <string name="scheduled_task_no_folders">No workspaces yet. Create one in the session list first.</string>
     <string name="image_action_copy">Copy</string>
     <string name="image_action_share">Share</string>
@@ -2656,6 +2689,12 @@
     <string name="loading">Loading…</string>
     <string name="cd_back">Back</string>
     <string name="cd_more">More</string>
+  <!-- [T-topright-two-icons] The two drawers that used to be text pills, now fixed icons. -->
+    <string name="chat_topbar_plan_list">Task list</string>
+    <string name="chat_topbar_plan_empty">No tasks yet</string>
+    <string name="chat_topbar_team">Task team</string>
+    <string name="chat_topbar_team_empty">No sub-agents running</string>
+    <string name="chat_topbar_team_stop">Stop</string>
     <string name="cd_send">Send</string>
     <string name="cd_stop">Stop</string>
     <string name="cd_attach">Attach</string>
@@ -2665,6 +2704,23 @@
     <string name="label_height">Height</string>
     <string name="browser_viewport_default">Default (auto by UA)</string>
     <string name="browser_viewport_custom">Custom</string>
+    <!-- [T-browser-viewport-strings] The viewport section spoke English in
+         every locale: the two "Using …" lines, the Quick Set label and the two
+         UA-mismatch warnings. The warnings name a concrete mismatch (≥768px
+         with a mobile UA), which is exactly the kind of thing a translated
+         sentence has to say in the reader's language. -->
+    <string name="browser_viewport_quick_set">Quick set</string>
+    <string name="browser_viewport_section_title">Web viewport</string>
+    <string name="browser_viewport_preset_phone">Phone</string>
+    <string name="browser_viewport_preset_phone_pro">Phone Pro</string>
+    <string name="browser_viewport_preset_tablet">Tablet</string>
+    <string name="browser_viewport_preset_laptop">Laptop</string>
+    <string name="browser_viewport_preset_desktop">Desktop</string>
+    <string name="browser_viewport_preset_full_hd">Full HD</string>
+    <string name="browser_viewport_using_custom">Using custom viewport %1$d × %2$d. Tap Default to revert to the UA default.</string>
+    <string name="browser_viewport_using_default">Using UA default %1$d × %2$d. Set a custom size to override.</string>
+    <string name="browser_viewport_ua_mismatch_mobile">Viewport ≥%1$dpx while UA is Mobile — sites may serve a desktop layout that renders awkwardly. Consider switching UA to Desktop.</string>
+    <string name="browser_viewport_ua_mismatch_desktop">Viewport &lt;%1$dpx while UA is Desktop — sites may serve a mobile layout that renders awkwardly. Consider switching UA to Mobile.</string>
     <string name="provider_image_auto">Auto</string>
     <string name="provider_image_images_api">Images API</string>
     <string name="provider_image_chat">Chat</string>
@@ -2709,7 +2765,7 @@
     <string name="execution_idle_help">Only shells confirmed idle are reclaimed. Background processes are protected; uncertain process state prevents automatic reclamation. Shell-local variables and working directory reset after reclamation.</string>
     <string name="chat_menu_group_chat">AI group chat</string>
     <string name="chat_menu_end_group_chat">End discussion</string>
-    <string name="group_chat_banner">AI group chat is on. Each model keeps its own mark. @Name asks one model. End discussion, or send “总结一下”, for the report. The switch turns off after the report.</string>
+    <string name="group_chat_banner">AI group chat is on. Each model keeps its own mark. @Name asks one model. End discussion, or send a closing message, for the report. The switch turns off after the report.</string>
     <string name="group_chat_analyzing">Analyzing…</string>
     <string name="group_chat_thinking">Thinking…</string>
     <string name="group_chat_summarizing">Summarizing the discussion…</string>
@@ -2838,7 +2894,6 @@
     <string name="mcp_builtin_shell_dialog_title">Shell policy</string>
     <string name="mcp_builtin_shell_dialog_sub">What the shell_exec tool allows. Takes effect immediately (no restart needed).</string>
     <string name="common_done">Done</string>
-    <string name="ma_role_tools_suffix"> · tools: %1$s</string>
     <string name="ma_add_role">+ Add role</string>
     <string name="ma_add_role_sub">Custom name/description/prompt/tool allowlist; a built-in role with the same name is overridden</string>
     <string name="ma_team_lead_suffix"> · team lead</string>
@@ -2928,7 +2983,7 @@
     <string name="automation_rules_empty">No rules yet. Tap + to run a prompt automatically when something happens — a time, Wi-Fi, power, a notification and more.</string>
     <string name="automation_rule_new">New rule</string>
     <string name="automation_rule_edit_title">Edit rule</string>
-    <string name="automation_rule_enabled">Enabled</string>
+
     <string name="automation_rule_field_name">Name</string>
     <string name="automation_rule_field_trigger">Trigger</string>
     <string name="automation_rule_field_time">Time (HH:mm)</string>
@@ -2946,12 +3001,14 @@
     <string name="automation_rule_field_charging">Charging condition</string>
     <string name="automation_rule_field_prompt">Prompt</string>
     <string name="automation_rule_field_prompt_hint">What should the assistant do when the rule fires?</string>
+    <string name="automation_rule_prompt_help">The prompt is sent to the assistant as written, with the rule\'s trigger context attached. Leave Allowed tools empty for no restriction; fill it to whitelist only the listed tools, comma-separated, e.g. shell, browser.</string>
     <string name="automation_rule_field_allowed_tools">Allowed tools (optional)</string>
-    <string name="automation_rule_field_allowed_tools_hint">Comma-separated tool names the unattended run may use</string>
+    <string name="automation_rule_section_action">Action</string>
     <string name="automation_rule_action_agent_note">Fires an unattended chat and posts a notification when it finishes.</string>
     <string name="automation_rule_save">Save</string>
     <string name="automation_rule_invalid_title">Cannot save rule</string>
     <string name="automation_rule_missing_fields">Name and prompt are required.</string>
+    <string name="automation_rule_bad_time">That one-off time could not be read. Use year-month-day hour:minute.</string>
     <string name="automation_rule_delete">Delete</string>
     <string name="automation_rule_delete_title">Delete rule?</string>
     <string name="automation_rule_delete_body">Remove \"%1$s\"? Its run history will be deleted too.</string>
@@ -3113,21 +3170,26 @@
     <string name="git_panel_diff_truncated">Diff truncated at 200,000 characters — the full text is in the repo file itself.</string>
 
     <!-- [T-android-export-markdown] Session export formats. The Markdown document
-         labels below mark roles / metadata inside the exported file — document
-         content shared OUT of the app, not UI — hence translatable=false: the
-         L10n gate does not require locale copies for them. -->
+         labels below mark roles / metadata inside the exported file. They are
+         translatable on purpose: the file is read by whoever exported it, in the
+         language the app was showing them, and a Chinese interface that emits
+         "User / Assistant / Tool" into the file reads as a half-translated export.
+         [T-export-quiet-transcript] follows the same rule now — it was pinned to
+         English, which left the one long line of an export in a different
+         language from its own headings. -->
     <string name="sessionlist_export_markdown">Markdown</string>
-    <string name="export_role_user" translatable="false">👤 用户</string>
-    <string name="export_role_assistant" translatable="false">🤖 助手</string>
-    <string name="export_md_tool" translatable="false">工具</string>
-    <!-- [T-export-quiet-transcript] Kept in the export language on purpose, like the other export_* labels: translatable=false keeps it out of the translation gate and out of the Kotlin-source CJK gate. -->
-    <string name="export_body_truncated" translatable="false">…（正文过长，已截断；完整内容保留在设备上的会话里）</string>
-    <string name="export_md_model" translatable="false">模型</string>
-    <string name="export_md_exported_at" translatable="false">导出时间</string>
+    <string name="export_role_user">👤 User</string>
+    <string name="export_role_assistant">🤖 Assistant</string>
+    <string name="export_md_tool">Tool</string>
+    <string name="export_body_truncated">… (body too long, truncated; the full content stays in the session on this device)</string>
+    <string name="export_md_model">Model</string>
+    <string name="export_md_exported_at">Exported at</string>
     <!-- Add-provider vendor presets ([T-android-vendor-presets]): one-tap
          prefill of mainstream vendors' documented OpenAI-compatible endpoints. -->
     <string name="add_provider_vendor_presets">Vendor presets</string>
     <string name="add_provider_vendor_presets_pick_hint">Tap a vendor to prefill its endpoint and name.</string>
+    <!-- [T-vendor-presets-collapsed] Collapsed header shows the count. -->
+    <string name="add_provider_vendor_presets_count">%1$d vendors</string>
     <string name="add_provider_vendor_preset_deepseek">DeepSeek</string>
     <string name="add_provider_vendor_preset_zhipu">Zhipu GLM</string>
     <string name="add_provider_vendor_preset_kimi">Kimi (Moonshot)</string>
@@ -3214,4 +3276,173 @@
     <string name="handsfree_state_speaking">Speaking…</string>
     <string name="handsfree_exit_recognition">Hands-free stopped: speech recognition failed repeatedly. Tap Hands-free to try again.</string>
     <string name="handsfree_exit_tts">Hands-free stopped: replies could not be read aloud. Tap Hands-free to try again.</string>
+    <!-- [T-trigger-summary-l10n] Trigger summaries are read by humans in list
+         rows (automation rules, scheduled tasks), so they go through
+         stringResource. Trigger.summarize() keeps its English text for the
+         agent-facing JSON tools. -->
+    <string name="automation_trigger_once">Once</string>
+    <string name="automation_trigger_every_minutes">Every %1$d min</string>
+    <string name="automation_trigger_every_hours">Every %1$d h</string>
+    <string name="automation_trigger_every_days">Every %1$d d</string>
+    <string name="automation_trigger_daily_at">Daily %1$s</string>
+    <string name="automation_trigger_weekly_at">%1$s %2$s</string>
+    <string name="automation_trigger_wifi_named">Wi-Fi: %1$s</string>
+    <string name="automation_trigger_bluetooth_named">Bluetooth: %1$s</string>
+    <string name="automation_trigger_battery_low">Battery below %1$d%%</string>
+    <string name="automation_trigger_notification_app">Notification from %1$s</string>
+    <string name="automation_trigger_notification_keyword">Notification containing \"%1$s\"</string>
+    <string name="automation_trigger_app_opened">Opened %1$s</string>
+    <string name="automation_trigger_unknown">Unknown trigger (%1$s)</string>
+    <string name="automation_trigger_interval">Interval</string>
+    <string name="automation_trigger_cron">Cron %1$s</string>
+    <string name="automation_day_separator">", "</string>
+    <string name="scheduled_task_repeat_interval">Interval</string>
+    <string name="scheduled_task_repeat_cron">Cron</string>
+    <string name="automation_rule_condition_from">from</string>
+    <string name="automation_rule_condition_to">to</string>
+    <string name="automation_rule_condition_charging">charging</string>
+    <string name="automation_rule_condition_not_charging">not charging</string>
+    <!-- [T-add-provider-module-channel] The add page has three groups: the six
+         API vendors, module channels (SMS / token / cookie login), and a custom
+         relay. Gateway is deliberately absent — it is not a channel. -->
+    <string name="add_provider_module_channels">Module channels</string>
+    <string name="add_provider_module_channels_subtitle">Sign in with an SMS code, token or cookie — no API key needed</string>
+    <!-- [T-add-provider-three-groups] The section header and the only row used to
+         share one string, so the group read "Module channels" twice in a row.
+         The header is the category; the row is the action. -->
+    <string name="add_provider_module_channels_action">Sign in to a module</string>
+    <string name="add_provider_regular_providers">Standard providers</string>
+    <string name="add_provider_custom_group">Custom</string>
+    <string name="add_provider_custom_relay">Custom relay</string>
+    <string name="add_provider_custom_relay_subtitle">API key, endpoint and every other parameter typed by you</string>
+    <!-- [T-provider-list-module-marker] -->
+    <string name="provider_list_accounts_count">%1$d accounts</string>
+    <!-- [T-module-channel-add-flow] Module picker + per-module sign-in page. -->
+    <string name="module_channels_pick_title">Module channels</string>
+    <string name="module_channels_pick_hint">Pick a module. It appears in the list once you sign in.</string>
+    <string name="module_channels_group_web">Web sign-in</string>
+    <string name="module_channels_group_agent">Account &amp; token</string>
+    <string name="module_channels_login_sms">SMS code</string>
+    <string name="module_channels_login_official">Official page</string>
+    <string name="module_channels_login_manual">Typed credentials</string>
+    <string name="module_channels_login_unavailable">No in-app sign-in yet</string>
+    <string name="module_channels_login_pending">Module channel · not signed in</string>
+    <string name="module_channels_login_method">Sign-in method</string>
+    <string name="module_channels_login_privacy">Credentials stay on this device.</string>
+    <string name="module_channels_login_open_official">Open official sign-in</string>
+    <string name="module_channels_login_official_hint">Finish signing in on the official page; you come back automatically.</string>
+    <string name="module_channels_login_switch_sms">Use an SMS code</string>
+    <string name="module_channels_login_switch_official">Use the official page</string>
+    <string name="module_channels_login_switch_manual">Type credentials instead</string>
+    <string name="module_channels_login_empty">No modules to add</string>
+    <string name="module_channels_login_failed_input">That input does not match what this module expects.</string>
+    <string name="module_channels_login_failed_service">The local service did not accept this sign-in. Try again later.</string>
+    <string name="module_channels_login_failed_generic">Sign-in did not complete. Try again.</string>
+    <!-- [T-module-login-load-error] Reading the login method is not signing in. When
+         the local service is unavailable the form still renders, so the reader needs
+         to know the method list failed to load, not that their sign-in failed. -->
+    <string name="module_channels_login_methods_failed">Cannot read the sign-in methods. The local service may not be running.</string>
+    <string name="module_channels_login_connected">Connected</string>
+    <!-- [T-module-channel-add-flow] Marks a module the gateway has already deployed. -->
+    <string name="module_channels_added">Added</string>
+    <!-- [T-a2a-chinese-messages] Channel-layer outcomes, rendered instead of the English message field. -->
+    <string name="a2a_msg_connected">Connected</string>
+    <string name="a2a_msg_account_updated">Account updated</string>
+    <string name="a2a_msg_account_removed">Account removed</string>
+    <string name="a2a_msg_mapping_saved">Mapping saved</string>
+    <string name="a2a_msg_mapping_removed">Mapping removed</string>
+    <string name="a2a_msg_schedule_saved">Schedule saved</string>
+    <string name="a2a_msg_done">Done</string>
+    <string name="a2a_msg_login_pending">Waiting for the module</string>
+    <string name="a2a_msg_nothing_changed">Nothing to change</string>
+    <string name="a2a_msg_code_sent">Code sent</string>
+    <!-- [T-a2a-chinese-messages] Synthetic task titles and wire status values. -->
+    <string name="a2a_task_onboarding_claim">Claim onboarding rewards</string>
+    <string name="a2a_task_growth_travel">Travel activity</string>
+    <string name="a2a_task_growth_school">School activity</string>
+    <string name="a2a_task_status_pending">Pending</string>
+    <string name="a2a_task_status_done">Done</string>
+    <string name="a2a_task_status_blocked">Blocked</string>
+    <string name="a2a_task_status_available">Available</string>
+    <string name="a2a_task_status_claimed">Claimed</string>
+    <string name="a2a_task_status_unknown">Unknown</string>
+    <!-- [T-model-catalog-aggregate] The merged model list: one row per public
+         model name, no channel names anywhere. -->
+    <string name="model_catalog_title">Models</string>
+    <string name="model_catalog_entry">All models</string>
+    <string name="model_catalog_count">%1$d models</string>
+    <string name="model_catalog_footer">Every channel\'s models merged here. The same name appears once, whichever channel serves it.</string>
+    <!-- [T-model-catalog-search] Filter field above the model rows, shown only once the list is long enough to need one. -->
+    <string name="model_catalog_search_hint">Search models</string>
+    <string name="model_catalog_empty">No models yet</string>
+    <string name="model_catalog_empty_hint">Once you add a provider, its models appear here.</string>
+    <string name="model_catalog_no_match">No models match</string>
+    <string name="model_catalog_cap_reasoning">Thinking</string>
+    <string name="model_catalog_cap_text">Text</string>
+    <string name="model_catalog_cap_image">Images</string>
+    <string name="model_catalog_cap_pdf">PDF</string>
+    <string name="model_catalog_cap_audio">Audio</string>
+    <string name="model_catalog_cap_video">Video</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_sheet_title">Group by capability</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_sheet_subtitle">Built from what each model declares it can read. A model can sit in more than one group; each group gets its own routing strategy.</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_apply">Create %1$d groups</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_done">Done — %1$d groups, %2$d entries.</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_empty">Nothing to group yet.</string>
+    <!-- [T-model-catalog-auto-group] Models page wand. -->
+    <string name="model_catalog_group_models">%1$d models</string>
+    <!-- [T-model-catalog-auto-group] Group section on the model page. -->
+    <string name="model_catalog_groups_header">Groups (%1$d)</string>
+    <!-- [T-model-catalog-auto-group] Group section on the model page. -->
+    <string name="model_catalog_groups_footer">A group routes to its members in the order shown. Tap one to reorder, change the strategy or set thinking defaults.</string>
+    <!-- [T-model-catalog-auto-group] Group section on the model page. -->
+    <string name="model_catalog_group_subtitle">%1$s · %2$d models</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_mapped">Mapped</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_unmapped">Not mapped</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_original_name">Original name %1$s</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_mapping_title">Model name</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_mapping_hint">Requests use this name. Leave it empty to keep the provider\'s name.</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_model_unmap">Remove mapping</string>
+    <!-- [T-channel-model-mapping-inline] Mapping lives on the model row now. -->
+    <string name="native_models_mapping_footer">A renamed model appears under that name in the model list and the model picker. Requests still go to this channel. Models with no rename use the provider\'s name and can be requested the same way.</string>
+
+    <!-- [T-model-catalog-wand-config] The wand on a model detail screen reads
+         the vendor sheet and fills the form. It never saves by itself, so the
+         copy says "filled", not "applied". -->
+    <string name="modeldetail_wand">Auto-fill</string>
+    <string name="modeldetail_wand_filled">Filled %1$d fields</string>
+    <string name="modeldetail_wand_nothing">No published details found for this model</string>
+
+    <!-- [T-settings-nested] The settings root shows one entry; this is the ten-item index behind it. -->
+    <string name="chat_usage_footer_reasoning">reasoning %1$d tokens (no text)</string>
+
+    <!-- [T-sse-idle-timeout] Ported from upstream 1.15. -->
+    <string name="provider_detail_response_idle_timeout">Response idle timeout</string>
+    <string name="provider_detail_response_idle_timeout_footer">How long to wait for the first response, and between pieces of a response, before treating the connection as stalled and retrying. This is not a limit on total generation time: a reply that keeps arriving never times out. Raise it for a local model that needs minutes to process a long context. With a longer value, a connection that really died also takes that long to be noticed. Saved on this device only.</string>
+    <string name="response_idle_timeout_2min_default">2 minutes (default)</string>
+    <string name="response_idle_timeout_5min">5 minutes</string>
+    <string name="response_idle_timeout_10min">10 minutes</string>
+    <string name="response_idle_timeout_30min">30 minutes</string>
+    <string name="response_idle_timeout_60min">60 minutes</string>
+    <string name="response_idle_timeout_custom">Custom…</string>
+    <string name="response_idle_timeout_seconds">%1$d seconds</string>
+    <string name="response_idle_timeout_seconds_field">Seconds (30–3600)</string>
+    <string name="settings_group_skills_and_extensions">Skills &amp; extensions</string>
+    <string name="settings_group_search_and_text">Search &amp; text</string>
+    <!-- [T-row-help-not-wall] The parenthetical that used to sit in the subtitle. -->
+    <string name="settings_multi_agent_attempts_help">Transient endpoint errors are retried up to the number of attempts set here. 1 means no retry. A retry rotates to the next endpoint in the pool.</string>
+    <!-- [T-soul-prompt-one-row] What the row does, not how to use it. -->
+    <string name="soul_prompt_open">Open prompt</string>
+    <!-- [T-boot-hook-title-fits] The path moved here from the row title. -->
+    <string name="boot_hook_path_note">Script path: /var/minis/boot.sh</string>
 </resources>

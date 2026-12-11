@@ -401,6 +401,13 @@ object ProviderFactory {
         // as a ctor param) for the same reason as thinkingRuleInstanceId —
         // both the API-key and the OAuth construction paths exist.
         (provider as? OpenAIProvider)?.codexClientFingerprintEnabled = instance.codexClientFingerprint
+        // [T-sse-idle-timeout] Per-device, per-instance; read when the provider
+        // is built, so a change applies from the next run. Set here for the same
+        // reason as the two fields above — both construction paths exist.
+        if (context != null) {
+            (provider as? OpenAIProvider)?.responseIdleTimeoutSec =
+                ResponseIdleTimeoutSetting.seconds(context, instance.id)
+        }
         // [T-llm-middleware] Bind the family tag + effective base URL the
         // request middleware context reports (custom relay base only; null on
         // the official direct path).

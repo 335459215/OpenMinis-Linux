@@ -235,6 +235,9 @@ open class VoiceProvider(
     }
 
     suspend fun executeRequest(request: Request): ByteArray = withContext(Dispatchers.IO) {
+        com.openminis.app.routing.routeVoiceOperation(providerId, apiKey, request.url.encodedPath) {
+            executeRequest(request)
+        }?.let { return@withContext it.value }
         httpClient.newCall(request).execute().use { response ->
             val body = response.body?.bytes()
             if (!response.isSuccessful) {

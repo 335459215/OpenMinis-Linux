@@ -102,7 +102,7 @@ val gitDirty: Boolean = gitOutput(listOf("status", "--porcelain")).isNotEmpty()
  * `minisBaseVersionName` is parsed by `.github/workflows/android-apk.yml`, so keep
  * the assignment on one line and spelled exactly like this.
  */
-val minisBaseVersionName = "2.0.97"
+val minisBaseVersionName = "2.0.98"
 val minisVersionName: String = System.getenv("MINIS_VERSION_SUFFIX")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
@@ -144,7 +144,7 @@ android {
         applicationId = "com.openminis.linux"
         minSdk = 26
         targetSdk = 35
-        versionCode = 297
+        versionCode = 298
         // [T-rolling-version] Rolling builds (push to main) carry the merge PR
         // number as a fourth component, e.g. 2.0.82.233, so a sideloaded APK can
         // be traced back to the change that produced it. Tag/release builds keep
@@ -487,6 +487,8 @@ dependencies {
     implementation("androidx.compose.material3.adaptive:adaptive-layout:1.2.0")
     implementation("androidx.compose.material3.adaptive:adaptive-navigation:1.2.0")
     implementation("androidx.compose.ui:ui")
+    // One backdrop renderer, pinned to Kotlin 2.1 / the existing Compose BOM.
+    implementation("dev.chrisbanes.haze:haze:1.6.10")
 
     // Core
     implementation("androidx.core:core-ktx:1.15.0")
@@ -597,7 +599,7 @@ dependencies {
     // https://appassets.androidplatform.net/ inside PwaActivity, so
     // sibling CSS/JS resolve against the file's parent dir without
     // granting WebView raw file:// access.
-    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.webkit:webkit:1.13.0")
 
     // Drag-to-reorder for LazyColumn
     implementation("sh.calvin.reorderable:reorderable:2.4.0")

@@ -420,6 +420,22 @@ data class ProviderInstance(
             credentialType == ProviderCredential.apiKey &&
             !customBaseURL.isNullOrBlank()
 
+    /**
+     * [T-sse-idle-timeout] Whether the per-instance "response idle timeout" row
+     * applies to this instance.
+     *
+     * The setting only changes the Chat Completions path
+     * ([com.openminis.app.provider.openai.OpenAIRawStream]'s TTFB watchdog and
+     * the socket read timeout). A Responses-mode OpenAI instance, and any
+     * Anthropic or Gemini instance, runs through a different emitter that the
+     * value never reaches — so offering the row there would be a control that
+     * does nothing. Same gate as upstream 1.15's ProvidersCollection writer.
+     */
+    val supportsResponseIdleTimeout: Boolean
+        get() = providerType == ProviderType.openAI &&
+            credentialType == ProviderCredential.apiKey &&
+            !useResponsesAPI
+
 
     /**
      * [T-android-thinking-rules-phase2 / parity with iOS 93eb4090] Whether custom

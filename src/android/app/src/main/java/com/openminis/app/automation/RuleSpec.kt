@@ -301,9 +301,13 @@ data class RuleSpec(
 }
 
 /**
- * Short static-English trigger summary for list rows — same convention as
- * [com.openminis.app.ui.scheduled.formatScheduleSummary] (the localized
- * status line carries the rest).
+ * Short static-English trigger summary for machine-facing output.
+ *
+ * [T-trigger-summary-l10n] This string is what the agent's JSON tools emit
+ * (`AutomationRuleTools`), so it stays English and locale-independent on
+ * purpose — a tool payload should not change shape with the UI language.
+ * Anything a human reads must use [summaryText] instead (see
+ * `automation/TriggerSummary.kt`), which is the localized twin of this.
  */
 fun Trigger.summarize(): String = when (this) {
     is Trigger.Time -> when {

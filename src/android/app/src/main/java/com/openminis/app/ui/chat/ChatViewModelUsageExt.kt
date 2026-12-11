@@ -34,6 +34,16 @@ internal data class MessageUsageStats(
     val cacheReadTokens: Int,
     val cacheCreationTokens: Int,
     val streamDurationMs: Long? = null,
+    /**
+     * [T-thinking-tokens-only] Reasoning tokens billed for this reply.
+     *
+     * Shown in the footer ONLY when the reply carries no thinking text: a gateway
+     * that reasons server-side but strips the reasoning body otherwise looks like
+     * a model that never thought at all.
+     */
+    val reasoningTokens: Int = 0,
+    /** False when the reply has no readable thinking block (see the join site). */
+    val thinkingTextShown: Boolean = true,
 ) {
     val promptTotalTokens: Int get() = inputTokens + cacheReadTokens + cacheCreationTokens
 
@@ -42,6 +52,10 @@ internal data class MessageUsageStats(
 
     /** True when the row carries anything worth rendering. */
     val hasData: Boolean get() = inputTokens > 0 || outputTokens > 0 || hasCacheData
+
+    /** [T-thinking-tokens-only] Billed reasoning with no readable thinking body. */
+    val hasReasoningWithoutText: Boolean
+        get() = reasoningTokens > 0 && !thinkingTextShown
 
     /** 0.0..1.0 — cached fraction of the prompt; 0 when there is no data. */
     val cacheHitRatio: Float
@@ -62,6 +76,11 @@ internal data class MessageUsageStats(
         streamDurationMs = if (streamDurationMs != null && other.streamDurationMs != null) {
             streamDurationMs + other.streamDurationMs
         } else null,
+        reasoningTokens = reasoningTokens + other.reasoningTokens,
+        // [T-thinking-tokens-only] One row with a visible body is enough to make the
+        // count redundant, so the merged row only explains itself when EVERY source
+        // row was text-less.
+        thinkingTextShown = thinkingTextShown && other.thinkingTextShown,
     )
 
     companion object {
@@ -81,6 +100,10 @@ internal data class MessageUsageStats(
                     cacheReadTokens = obj.optInt("cacheReadTokens", 0),
                     cacheCreationTokens = obj.optInt("cacheCreationTokens", 0),
                     streamDurationMs = obj.optLong("streamDurationMs", 0L).takeIf { it > 0L },
+                    // [T-thinking-tokens-only] Absent in rows written before this
+                    // column existed — 0 means "nothing to explain", which is the
+                    // correct reading for those rows anyway.
+                    reasoningTokens = obj.optInt("reasoningTokens", 0),
                 )
             } catch (_: Exception) {
                 null
@@ -164,13 +187,33 @@ internal fun computeUsageFooterRows(
 ): Map<String, MessageUsageStats> {
     if (usageByMessageId.isEmpty() || flatItems.isEmpty()) return emptyMap()
     val lastKeyByMessage = HashMap<String, String>()
+    // [T-thinking-tokens-only] Which replies actually SHOW a non-blank thinking
+    // block. A billed reasoning_tokens count with none of them is exactly the
+    // "gateway reasoned but stripped the body" case the footer must explain.
+    //
+    // Thinking also arrives folded into a process card, not only as a standalone
+    // row: checking AssistantThinking alone reported "no text returned" for turns
+    // whose reasoning the user could read by expanding the card. So the card's
+    // steps count too — and a non-zero thinkingCount is NOT enough on its own,
+    // because an empty block is still a block.
+    val thinkingShownIds = HashSet<String>()
+    fun noteThinking(messageId: String, block: AssistantBlock) {
+        if (block.kind == "thinking" && block.content.isNotBlank()) thinkingShownIds += messageId
+    }
     for (item in flatItems) {
         val messageId = FlatKeys.parse(item.key)?.messageId ?: continue
         lastKeyByMessage[messageId] = item.key
+        when (item) {
+            is FlatChatItem.AssistantThinking -> noteThinking(messageId, item.block)
+            is FlatChatItem.AssistantProcessSummary -> item.steps.forEach { noteThinking(messageId, it.block) }
+            else -> Unit
+        }
     }
     val out = HashMap<String, MessageUsageStats>()
     for ((messageId, stats) in usageByMessageId) {
-        lastKeyByMessage[messageId]?.let { out[it] = stats }
+        lastKeyByMessage[messageId]?.let { key ->
+            out[key] = stats.copy(thinkingTextShown = messageId in thinkingShownIds)
+        }
     }
     return out
 }

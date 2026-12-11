@@ -194,7 +194,12 @@ class MessageUsageFooterTest {
         assertEquals(1, rows.size)
         // The LAST flat row of a1 — the second markdown block, not the tool
         // pill and not the header.
-        assertEquals(stats, rows[FlatKeys.of(FlatKeys.KIND_MDBLOCK, "a1", "b1", 1)])
+        // [T-thinking-tokens-only] The join now also records whether the reply
+        // SHOWED a thinking body; this one has no thinking block, so it is false.
+        assertEquals(
+            stats.copy(thinkingTextShown = false),
+            rows[FlatKeys.of(FlatKeys.KIND_MDBLOCK, "a1", "b1", 1)],
+        )
     }
 
     @Test

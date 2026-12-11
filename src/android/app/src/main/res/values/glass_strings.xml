@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_reduce_transparency_title">Reduce transparency</string>
+    <string name="appearance_reduce_transparency_help">Use a stronger glass tint to improve readability and reduce rendering work.</string>
+</resources>

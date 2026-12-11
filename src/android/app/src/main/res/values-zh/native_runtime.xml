@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_runtime">本机运行服务</string>
+    <string name="native_runtime_help">控制本机路由服务，与各渠道账号的会话保活相互独立。</string>
+    <string name="native_service_keepalive">后台保留服务</string>
+    <string name="native_service_keepalive_help">使用前台服务保持本机运行服务在后台可用。</string>
+    <string name="native_runtime_stopped">已停止</string>
+    <string name="native_runtime_starting">启动中</string>
+    <string name="native_runtime_ready">HTTP 已就绪</string>
+    <string name="native_runtime_degraded">服务降级</string>
+    <string name="native_runtime_stopping">停止中</string>
+    <string name="native_runtime_failed">启动失败</string>
+</resources>

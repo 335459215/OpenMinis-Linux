@@ -96,7 +96,7 @@ object McpNativeTool {
                     else -> return@withContext invalid("'arguments' must be a JSON object")
                 }
                 try {
-                    val outcome = McpNativeBridge.callTool(context, repo, sessionId, server, tool, arguments)
+                    val outcome = McpNativeBridge.callToolCancellable(context, repo, sessionId, server, tool, arguments)
                     if (outcome.isError) {
                         ToolExecutionResult(
                             outcome.text,
@@ -183,15 +183,17 @@ object McpNativeTool {
     fun failure(e: McpJsonRpc.McpError, title: String): ToolExecutionResult {
         val (code, hint) = when (e.code) {
             McpJsonRpc.McpError.CONNECTION_ERROR -> ToolErrorCode.NETWORK_ERROR to
-                "Server unreachable. Check its url/command in Settings → MCP; for stdio servers make sure the sandbox has booted (run any shell command first)."
+                "Check the server url/command and sandbox. If the tool had started, its outcome may be uncertain; verify external state before retrying."
             McpJsonRpc.McpError.TIMEOUT -> ToolErrorCode.TIMEOUT to
-                "Server took too long. Retry once; for slow startups raise startupTimeoutSeconds in servers.json."
+                "The tool outcome may be uncertain. Check the external state before retrying; for slow startups review startupTimeoutSeconds in servers.json."
             McpJsonRpc.McpError.AUTH_REQUIRED -> ToolErrorCode.AUTH_REQUIRED to
                 "Authorize this server in Settings → MCP (OAuth), or check its Authorization header value."
             "NOT_FOUND" -> ToolErrorCode.NOT_FOUND to
                 "Use action=servers to see configured server ids."
             "TOOL_DISABLED" -> ToolErrorCode.PERMISSION_DENIED to
                 "Enable the tool in Settings → MCP, or pick another tool."
+            "OUTBOUND_QUEUE_FULL", "TOO_MANY_STDIO_SERVERS" -> ToolErrorCode.EXECUTION_FAILED to
+                "Wait for active MCP calls to finish or close an unused server before trying again."
             else -> ToolErrorCode.EXECUTION_FAILED to null
         }
         return ToolExecutionResult(

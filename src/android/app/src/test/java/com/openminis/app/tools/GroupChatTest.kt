@@ -96,6 +96,33 @@ class GroupChatTest {
         assertEquals("主张", GroupChat.stance(4))
     }
 
+    /**
+     * [T-groupchat-close-words-bilingual] The close-word table used to be
+     * Chinese only, so an English interface could be ended only by pressing the
+     * button. Both languages now match, and the matching is punctuation-blind
+     * on purpose: [GroupChat.compactVendorText] strips everything but letters,
+     * digits and CJK, so "Wrap it up!" and "wrapitup" are the same request.
+     */
+    @Test
+    fun closeWordsWorkInBothLanguages() {
+        // English, however it was punctuated or capitalised.
+        assertTrue(GroupChat.isCloseRequest("Summarize"))
+        assertTrue(GroupChat.isCloseRequest("summarize."))
+        assertTrue(GroupChat.isCloseRequest("Wrap it up!"))
+        assertTrue(GroupChat.isCloseRequest("Let's wrap up"))
+        assertTrue(GroupChat.isCloseRequest("Please conclude"))
+        assertTrue(GroupChat.isCloseRequest("end discussion"))
+        // Chinese, unchanged.
+        assertTrue(GroupChat.isCloseRequest("收束讨论"))
+        assertTrue(GroupChat.isCloseRequest("出个结论吧"))
+        // Ordinary prose that merely contains the idea must not end the chat.
+        assertFalse(GroupChat.isCloseRequest("summarize the risks before we decide"))
+        assertFalse(GroupChat.isCloseRequest("don't conclude yet"))
+        assertFalse(GroupChat.isCloseRequest("endpoint is unreachable"))
+        // An empty or whitespace-only message is never a close request.
+        assertFalse(GroupChat.isCloseRequest("   "))
+    }
+
     @Test
     fun mentionUsesModelIdAndIgnoresSkillPaths() {
         val targets = listOf(

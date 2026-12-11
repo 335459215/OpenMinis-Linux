@@ -250,6 +250,7 @@ private fun ChatViewModel.insertUndoNotice(text: String) {
 internal fun unwrapFlowException(e: Throwable): Throwable {
     var cause: Throwable? = e
     while (cause != null) {
+        if (cause is com.openminis.app.routing.PartialStreamFailure) return cause
         if (cause is com.openminis.app.data.model.LLMError) return cause
         cause = cause.cause
     }

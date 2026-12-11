@@ -12,11 +12,21 @@ internal enum class SettingsDestination(
     val searchRes: List<Int> = emptyList(),
 ) {
     PROVIDERS(R.string.settings_manage_providers, R.string.settings_manage_providers_subtitle, Routes.PROVIDER_LIST),
+    // [T-model-catalog-aggregate] The all-models page: every channel's models
+    // collapsed by name, with the wand that groups them. It belongs in the
+    // catalog so search can reach it and the reachability test can see it,
+    // not as a route only the index page happens to know about.
+    MODEL_CATALOG(R.string.model_catalog_title, R.string.model_catalog_footer, Routes.MODEL_CATALOG),
     CLIENT_DISGUISE(R.string.client_disguise_title, R.string.client_disguise_subtitle, Routes.CLIENT_DISGUISE),
     MODEL_GROUPS(R.string.settings_model_groups, R.string.settings_model_groups_subtitle, Routes.MODEL_GROUPS),
     USAGE(R.string.settings_token_usage, R.string.settings_token_usage_subtitle, Routes.USAGE_STATS),
     GATEWAY(R.string.provider_type_gateway, R.string.add_provider_subtitle_gateway, Routes.GATEWAY_SETTINGS),
-    A2A(R.string.settings_a2a_gateway, R.string.settings_a2a_gateway_subtitle),
+    // [T-one-gateway] The former "Agent2API 网关" row is gone. The two rows
+    // described the same thing — the local OpenAI-compatible gateway every
+    // channel's traffic already passes through — so the list showed two
+    // gateways where the product has one. Routing lives in GATEWAY; module
+    // channels (a2a accounts, cookies and tokens) are reached from the add
+    // provider flow, where a channel is actually added.
     RUNTIME(
         R.string.settings_section_agent_runtime,
         R.string.settings_compact_threshold_subtitle,
@@ -38,7 +48,7 @@ internal enum class SettingsDestination(
     SKILLS(R.string.settings_skills, R.string.settings_skills_subtitle, Routes.SKILLS),
     MCP(R.string.settings_mcp, R.string.settings_mcp_subtitle, Routes.MCP),
     PLUGINS(R.string.plugin_market_title, R.string.plugin_market_subtitle, Routes.PLUGIN_MARKET),
-    NETWORK(R.string.settings_network_title, R.string.settings_network_subtitle, Routes.NETWORK),
+    NETWORK(R.string.settings_network_title, R.string.settings_network_subtitle, Routes.NETWORK, listOf(R.string.network_proxies, R.string.network_tailscale)),
     ENV_VARS(R.string.settings_env_vars, R.string.settings_env_vars_subtitle, Routes.ENV_VARS),
     SSH_HOSTS(R.string.ssh_hosts_title, R.string.settings_ssh_subtitle, Routes.SSH_HOSTS),
     PERMISSIONS(R.string.settings_section_permissions, R.string.settings_permissions_subtitle, Routes.PERMISSIONS),
@@ -59,8 +69,8 @@ internal enum class SettingsCategory(
     val groups: List<List<SettingsDestination>>,
 ) {
     MODELS("models", R.string.settings_nav_models, listOf(
-        listOf(SettingsDestination.PROVIDERS, SettingsDestination.MODEL_GROUPS, SettingsDestination.USAGE),
-        listOf(SettingsDestination.GATEWAY, SettingsDestination.A2A, SettingsDestination.CLIENT_DISGUISE),
+        listOf(SettingsDestination.PROVIDERS, SettingsDestination.MODEL_CATALOG, SettingsDestination.MODEL_GROUPS, SettingsDestination.USAGE),
+        listOf(SettingsDestination.GATEWAY, SettingsDestination.CLIENT_DISGUISE),
     )),
     AGENT("agent", R.string.settings_nav_agent, listOf(
         listOf(SettingsDestination.RUNTIME, SettingsDestination.MULTI_AGENT, SettingsDestination.SOUL, SettingsDestination.LIFECYCLE_HOOKS),
@@ -71,9 +81,20 @@ internal enum class SettingsCategory(
         listOf(SettingsDestination.SKILLS, SettingsDestination.MCP, SettingsDestination.PLUGINS),
     )),
     CONNECTIONS("connections", R.string.settings_group_connections, listOf(
-        listOf(SettingsDestination.NETWORK, SettingsDestination.ENV_VARS, SettingsDestination.SSH_HOSTS),
+        // [T-network-row-lives-on-index] NETWORK used to be listed here AND on
+        // the settings index ([settingsIndexModelRows]), so 网络 had two rows
+        // one level apart and 连接与凭据 opened onto a page whose first row was
+        // the page you had just come from. It keeps the index row — it is the
+        // page anyone opens first when a request will not go out — and this
+        // category keeps the two credentials it is named after.
+        listOf(SettingsDestination.ENV_VARS, SettingsDestination.SSH_HOSTS),
     )),
-    SECURITY("security", R.string.settings_section_permissions, listOf(
+    // [T-security-category-name] The Security category borrowed
+    // settings_section_permissions for its own title, so the index row and the
+    // page it opens were both called 权限 while the page also holds 后台与通知
+    // and 隐私政策. The category now names what it actually groups; the leaf
+    // row inside keeps 权限, because that row is the permission screen.
+    SECURITY("security", R.string.settings_nav_security, listOf(
         listOf(SettingsDestination.PERMISSIONS, SettingsDestination.BACKGROUND),
         listOf(SettingsDestination.PRIVACY_POLICY),
     )),
@@ -88,3 +109,41 @@ internal enum class SettingsCategory(
         fun fromId(id: String?): SettingsCategory? = entries.firstOrNull { it.id == id }
     }
 }
+
+/**
+ * [T-index-models-four] The settings index prints these as rows of its first
+ * card. [SettingsCategory.MODELS] is a catalogue bucket, not a page, so its
+ * children hang directly off the index — which is why the list has to be read
+ * from the category instead of retyped: when the category gained 模型组 and
+ * Token 用量, a hand-written copy of the old four kept printing and those two
+ * became reachable only by deep link. Reading the category here means adding a
+ * destination there puts it on the page in the same commit.
+ *
+ * [SettingsDestination.NETWORK] is appended because it belongs to no category —
+ * it is a page with three sub-pages of its own and the first thing anyone opens
+ * when a request will not go out, so it earns a row rather than a hop. It used
+ * to sit inside CONNECTIONS as well, which printed 网络 twice one level apart
+ * and made 连接与凭据 open onto a page that led straight back to a row already
+ * on the index.
+ */
+internal val settingsIndexModelRows: List<SettingsDestination>
+    get() = SettingsCategory.MODELS.groups.flatten() + INDEX_ONLY_DESTINATIONS
+
+/**
+ * [T-network-row-lives-on-index] Destinations the index prints directly and no
+ * category owns. Kept as its own list so the reachability test can assert the
+ * other half of the invariant: a destination either lives in one category or
+ * lives here, never in both and never in neither.
+ */
+internal val INDEX_ONLY_DESTINATIONS: Set<SettingsDestination> = setOf(
+    SettingsDestination.NETWORK,
+)
+
+/**
+ * [T-index-models-four] Every category except MODELS is printed on the index as
+ * a row that opens its own page; MODELS is represented by
+ * [settingsIndexModelRows] instead. Together the two must cover the catalogue,
+ * which is what [SettingsCatalogTest] asserts.
+ */
+internal val settingsIndexCategories: List<SettingsCategory>
+    get() = SettingsCategory.entries.filter { it != SettingsCategory.MODELS }

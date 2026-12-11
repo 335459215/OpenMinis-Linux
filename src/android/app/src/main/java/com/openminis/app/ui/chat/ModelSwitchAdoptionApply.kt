@@ -25,6 +25,7 @@ internal class AdoptedModelSwitch(
     val provider: LLMProvider,
     val fallbacks: List<ChatViewModel.FallbackCandidate>,
     val epoch: Long,
+    val attribution: com.openminis.app.routing.CallAttribution,
 )
 
 /**
@@ -57,6 +58,7 @@ internal fun ChatViewModel.resolveModelSwitch(
         provider = picked,
         fallbacks = buildFallbackProviders(picked),
         epoch = snapshotModelSelectionEpoch(),
+        attribution = captureRouteAttribution(picked, _activeEntryId.value, _selectedGroupId.value),
     )
 }
 

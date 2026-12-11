@@ -73,10 +73,36 @@ object ToolLimitPrefs {
         _revision.value++
     }
     fun commandConcurrency(): Int = (prefs?.getInt("commandConcurrency", 4) ?: 4).coerceIn(1, 8)
-    fun heavyConcurrency(): Int = (prefs?.getInt("heavyConcurrency", 1) ?: 1).coerceIn(1, 4)
+
+    /**
+     * [T-heavy-concurrency-default] Ceiling for heavy sandbox commands (any
+     * command that is not on the read-only whitelist). This is a CEILING, not
+     * a fixed slot count: with [autoConcurrency] on, [SandboxMemoryPressure]
+     * picks a live limit from available memory and clamps it to this value.
+     *
+     * The old default of 1 made that adaptive path unreachable — auto mode
+     * computed a memory-derived limit and then clamped it to one, so every
+     * heavy command in every chat and every sub-agent lane serialized behind a
+     * single permit. Field symptom: sub-agents could not work at the same time
+     * even with multi-agent concurrency set higher.
+     *
+     * Default 4 matches [commandConcurrency]'s default; the 8 ceiling matches
+     * its ceiling so the heavy lane can never out-grow the total lane. Memory
+     * pressure still downshifts to 1 on its own when the device is tight, and
+     * users who want strict serialization set the stepper to 1.
+     */
+    const val DEFAULT_HEAVY_CONCURRENCY = 4
+    const val MIN_HEAVY_CONCURRENCY = 1
+    const val MAX_HEAVY_CONCURRENCY = 8
+
+    fun heavyConcurrency(): Int = (prefs?.getInt("heavyConcurrency", DEFAULT_HEAVY_CONCURRENCY)
+        ?: DEFAULT_HEAVY_CONCURRENCY).coerceIn(MIN_HEAVY_CONCURRENCY, MAX_HEAVY_CONCURRENCY)
     fun queueTimeoutSec(): Int = (prefs?.getInt("queueTimeoutSec", 0) ?: 0).coerceIn(0, 1800)
     fun setCommandConcurrency(value: Int) = put("commandConcurrency", value.coerceIn(1, 8))
-    fun setHeavyConcurrency(value: Int) = put("heavyConcurrency", value.coerceIn(1, 4))
+    fun setHeavyConcurrency(value: Int) = put(
+        "heavyConcurrency",
+        value.coerceIn(MIN_HEAVY_CONCURRENCY, MAX_HEAVY_CONCURRENCY),
+    )
     fun setQueueTimeoutSec(value: Int) = put("queueTimeoutSec", value.coerceIn(0, 1800))
 
     private const val KEY_SHELL = "shellTimeoutSec"

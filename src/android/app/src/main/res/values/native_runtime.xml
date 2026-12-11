@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_runtime">Local runtime</string>
+    <string name="native_runtime_help">Controls the local routing service. This is separate from keeping an individual account session alive.</string>
+    <string name="native_service_keepalive">Keep service running</string>
+    <string name="native_service_keepalive_help">Use a foreground service to keep the local runtime available in the background.</string>
+    <string name="native_runtime_stopped">Stopped</string>
+    <string name="native_runtime_starting">Starting</string>
+    <string name="native_runtime_ready">HTTP ready</string>
+    <string name="native_runtime_degraded">Degraded</string>
+    <string name="native_runtime_stopping">Stopping</string>
+    <string name="native_runtime_failed">Failed</string>
+</resources>

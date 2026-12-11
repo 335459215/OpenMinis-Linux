@@ -164,7 +164,7 @@ object OpenCodeSessionHeader {
         customEndpointHeadersFor(baseUrl, sessionId, enabled)
             .ifEmpty { headersFor(baseUrl, sessionId) }
 
-    /** Parity with [ZenFreeLaneGate]'s second spelling; some relays read this one. */
+    /** Parity with the client-gate second spelling; some relays read this one. */
     private const val HEADER_ID = "x-opencode-session-id"
 
     /**

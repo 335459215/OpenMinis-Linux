@@ -22,4 +22,7 @@ data class RouteCandidate(
     val priority: Int,
     val channelOrder: Int,
     val maxConcurrent: Int = 0,
+    val capabilitiesJson: String = "{}",
+    val reasoning: String = "",
+    val connection: RouteConnection? = null,
 )

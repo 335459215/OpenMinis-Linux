@@ -11,6 +11,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -53,6 +55,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import com.openminis.app.R
+import com.openminis.app.ui.glass.GlassRole
+import com.openminis.app.ui.glass.glassMaterial
+import com.openminis.app.ui.glass.glassSource
+import com.openminis.app.ui.glass.rememberGlassBackdrop
 import com.openminis.app.ui.sandbox.saveBitmapToGallery
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -133,6 +139,7 @@ fun FullscreenImageViewer(
         var offsetX by remember { mutableFloatStateOf(0f) }
         var offsetY by remember { mutableFloatStateOf(0f) }
         var showChrome by remember { mutableStateOf(true) }
+        val imageBackdrop = rememberGlassBackdrop()
 
         Box(
             modifier = Modifier
@@ -146,6 +153,7 @@ fun FullscreenImageViewer(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
+                    .glassSource(imageBackdrop)
                     .graphicsLayer(
                         scaleX = scale,
                         scaleY = scale,
@@ -189,13 +197,15 @@ fun FullscreenImageViewer(
                     onClick = onDismiss,
                     modifier = Modifier
                         .statusBarsPadding()
-                        .padding(8.dp),
+                        .padding(8.dp)
+                        .glassMaterial(GlassRole.Strong, CircleShape, imageBackdrop,
+                            tintColor = Color(0xFF1C1C1E), border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f))),
                 ) {
                     Icon(
                         m3Icon(Icons.Default.Close),
                         contentDescription = "Close",
                         tint = Color.White,
-                        modifier = Modifier.size(28.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
@@ -207,25 +217,14 @@ fun FullscreenImageViewer(
                 exit = fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                // T170: viewer canvas is always Color.Black regardless of
-                // theme, so the pre-T170 0xCC1C1C1E pill (≈ #1C1B1F at 80%
-                // alpha) blended into the canvas — users couldn't see the
-                // button row's edges. Lift the bg to iOS Photos' #3A3A3C
-                // (one shade lighter than systemGray6 dark) and add a 1dp
-                // white@15% hairline border so the pill shape reads cleanly
-                // against pure black. The opaque bg also makes label text
-                // contrast more reliable than the prior 0xCC alpha blend.
+                // Sample only the image layer; controls never capture themselves.
                 val pillShape = RoundedCornerShape(32.dp)
                 Row(
                     modifier = Modifier
                         .navigationBarsPadding()
                         .padding(bottom = 24.dp)
-                        .background(color = Color(0xFF3A3A3C), shape = pillShape)
-                        .border(
-                            width = 1.dp,
-                            color = Color.White.copy(alpha = 0.15f),
-                            shape = pillShape,
-                        )
+                        .glassMaterial(GlassRole.Strong, pillShape, imageBackdrop,
+                            tintColor = Color(0xFF1C1C1E), border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.15f)))
                         .padding(horizontal = 20.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(32.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -307,7 +306,7 @@ internal fun ImageActionButton(
             imageVector = icon,
             contentDescription = label,
             tint = Color.White,
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.size(4.dp))
         Text(

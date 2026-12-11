@@ -79,13 +79,13 @@ internal fun zenStructuredProviderRefusal(body: String): LLMError? {
         // header problem and not a key problem — the official 2.0.32 CLI answers
         // 200 on the same models from the same machine, while the CLI's own
         // header set, replayed from curl / Node / Python / Chromium, answers 403
-        // on every model over both HTTP/1.1 and HTTP/2. The keyless lane this
-        // app used to ship is therefore retired, and the honest instruction is
-        // "bring your own Zen key".
+        // on every model over both HTTP/1.1 and HTTP/2. The whole free tier is
+        // therefore out of reach without the official client, so the honest
+        // instruction is "bring your own Zen key".
         "FreeTierError" -> LLMError.ProviderError(
             "FreeTierError: ${maskSecrets(message.ifBlank { "free tier refused" })} — " +
                 "upstream only accepts requests from the official OpenCode client, so the " +
-                "keyless free lane is no longer usable here. Add your own OpenCode Zen API " +
+                "free tier is not reachable from here. Add your own OpenCode Zen API " +
                 "key in this provider's settings, or switch provider.",
         )
         "RegionError" -> LLMError.ProviderError(

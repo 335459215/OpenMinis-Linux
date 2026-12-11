@@ -2,9 +2,12 @@ package com.openminis.app.ui.settings
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Replay
 import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TrackChanges
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,6 +30,8 @@ import com.openminis.app.ui.theme.IosTeal
 fun AgentRuntimeSettingsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var compactThreshold by remember { mutableStateOf(AutoCompactPrefs.thresholdPercent()) }
+    var roundCompactEnabled by remember { mutableStateOf(AutoCompactPrefs.roundEnabled()) }
+    var roundCompactLimit by remember { mutableStateOf(AutoCompactPrefs.roundLimit()) }
     var autoNewSessionEnabled by remember {
         mutableStateOf(AutoCompactPrefs.autoNewSessionEnabled())
     }
@@ -46,32 +51,65 @@ fun AgentRuntimeSettingsScreen(onBack: () -> Unit) {
         title = stringResource(R.string.settings_section_agent_runtime),
         onBack = onBack,
     ) {
-        SettingsSection(header = stringResource(R.string.settings_compact_threshold)) {
+        // [T-runtime-section-names] Both headers used to repeat the title of the row
+        // directly under them ("自动压缩阈值" above "自动压缩阈值", "断线自动重试"
+        // above "断线自动重试"), so the top of each card said the same words twice.
+        // Dropping them left the two cards as bare surfaces, which read as one long
+        // list of unrelated switches. These are names for the groups, not for the
+        // first switch inside them, so nothing on screen is said twice.
+        SettingsSection(header = stringResource(R.string.settings_group_compaction)) {
             SettingsRow(
                 icon = Icons.Outlined.Tune,
                 iconColor = IosTeal,
                 title = stringResource(R.string.settings_compact_threshold),
-                helpText = stringResource(R.string.settings_compact_threshold_subtitle),
                 trailing = { Text("$compactThreshold%") },
                 onClick = { showCompactThresholdDialog = true },
             )
             SettingsSwitchRow(
+                title = stringResource(R.string.settings_round_compact_enabled),
+                helpText = stringResource(R.string.settings_round_compact_enabled_subtitle),
+                checked = roundCompactEnabled,
+                onCheckedChange = { enabled ->
+                    AutoCompactPrefs.setRoundEnabled(context, enabled)
+                    roundCompactEnabled = AutoCompactPrefs.roundEnabled()
+                },
+                icon = Icons.Outlined.Layers,
+                iconColor = IosTeal,
+            )
+            if (roundCompactEnabled) {
+                SettingsRow(
+                    icon = Icons.Outlined.TrackChanges,
+                    iconColor = IosTeal,
+                    title = stringResource(R.string.settings_round_compact_limit),
+                    helpText = stringResource(R.string.settings_round_compact_limit_subtitle),
+                    trailing = {
+                        EditableStepperValue(
+                            value = roundCompactLimit,
+                            min = AutoCompactPrefs.MIN_ROUND_LIMIT,
+                            max = AutoCompactPrefs.MAX_ROUND_LIMIT,
+                            onValueChange = { limit ->
+                                AutoCompactPrefs.setRoundLimit(context, limit)
+                                roundCompactLimit = AutoCompactPrefs.roundLimit()
+                            },
+                        )
+                    },
+                )
+            }
+            SettingsSwitchRow(
                 title = stringResource(R.string.settings_auto_new_session),
-                helpText = stringResource(R.string.settings_auto_new_session_subtitle),
                 checked = autoNewSessionEnabled,
                 onCheckedChange = { enabled ->
                     autoNewSessionEnabled = enabled
                     AutoCompactPrefs.setAutoNewSessionEnabled(context, enabled)
                 },
-                icon = Icons.Outlined.Repeat,
+                icon = Icons.Outlined.History,
                 iconColor = IosTeal,
             )
             if (autoNewSessionEnabled) {
                 SettingsRow(
-                    icon = Icons.Outlined.Repeat,
+                    icon = Icons.Outlined.ChatBubbleOutline,
                     iconColor = IosTeal,
                     title = stringResource(R.string.settings_auto_new_session_threshold),
-                    helpText = stringResource(R.string.settings_auto_new_session_threshold_subtitle),
                     trailing = {
                         Text(
                             stringResource(
@@ -86,13 +124,10 @@ fun AgentRuntimeSettingsScreen(onBack: () -> Unit) {
             }
         }
 
-        SettingsSection(header = stringResource(R.string.settings_auto_retry)) {
+        // [T-runtime-section-names] Names the group instead of repeating the switch.
+        SettingsSection(header = stringResource(R.string.settings_group_retry)) {
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_auto_retry),
-                helpText = stringResource(
-                    if (retryEnabled) R.string.settings_auto_retry_subtitle
-                    else R.string.settings_auto_retry_off_subtitle,
-                ),
                 checked = retryEnabled,
                 onCheckedChange = { enabled ->
                     retryEnabled = enabled

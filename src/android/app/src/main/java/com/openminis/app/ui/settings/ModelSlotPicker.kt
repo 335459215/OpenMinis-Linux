@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -12,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -36,6 +37,15 @@ import com.openminis.app.data.model.ProviderInstance
  * Defaults-slot picker. Lists groups and individual enabled models.
  * A model is stored as `entry:<id>` so group lookups do not treat it as a group.
  * Search + LazyColumn avoids the freeze a 300+ item dropdown caused.
+ *
+ * [T-slot-picker-value-row] The closed state used to be a disabled
+ * OutlinedTextField with a floating label — five of them stacked inside one card
+ * read as five greyed-out text inputs the user was being asked to type into, and
+ * a disabled field is the one control shape that says "you cannot use this" on a
+ * page whose whole purpose is picking things. The rest of the settings surface
+ * answers "title on the left, current value on the right, tap to change it" with
+ * SettingsValueRow, so the closed state is that row now and the picker dialog is
+ * unchanged.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,31 +56,19 @@ internal fun SlotPickerField(
     instances: List<ProviderInstance>,
     selectedId: String?,
     onSelect: (String?) -> Unit,
+    showDivider: Boolean = true,
 ) {
     var open by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val none = stringResource(R.string.model_groups_none)
     val selectedName = slotSelectionLabel(selectedId, groups, entries, instances) ?: none
 
-    Box(
-        modifier = Modifier
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .fillMaxWidth(),
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            enabled = false,
-            label = { Text(label) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .clickable { open = true },
-        )
-    }
+    SettingsValueRow(
+        title = label,
+        value = selectedName,
+        onClick = { open = true },
+        showDivider = showDivider,
+    )
 
     if (!open) return
 
@@ -93,7 +91,11 @@ internal fun SlotPickerField(
         onDismissRequest = { open = false },
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(modifier = Modifier.fillMaxSize()) {
+        com.openminis.app.ui.glass.GlassSurface(
+            modifier = Modifier.fillMaxSize(),
+            role = com.openminis.app.ui.glass.GlassRole.Strong,
+            overlay = true,
+        ) {
             Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                 Text(label, style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
@@ -108,6 +110,7 @@ internal fun SlotPickerField(
                 LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f)) {
                     item(key = "none") {
                         ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                             headlineContent = { Text(none) },
                             modifier = Modifier.clickable {
                                 onSelect(null)
@@ -125,6 +128,7 @@ internal fun SlotPickerField(
                         }
                         items(shownGroups, key = { "g:${it.id}" }) { group ->
                             ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 headlineContent = { Text(group.name) },
                                 modifier = Modifier.clickable {
                                     onSelect(group.id)
@@ -143,6 +147,7 @@ internal fun SlotPickerField(
                         }
                         items(shownModels, key = { "e:${it.first}" }) { (id, row) ->
                             ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                                 headlineContent = { Text(row) },
                                 modifier = Modifier.clickable {
                                     onSelect(ModelSlotRef.entry(id))

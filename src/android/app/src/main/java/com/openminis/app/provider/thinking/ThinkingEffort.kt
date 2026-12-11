@@ -168,9 +168,28 @@ internal object ThinkingEffort {
      * [T-android-xhigh-effort-clamp] MiMo/Agnes reject xhigh (400/422); their ladder tops
      * out at high. Matches the FAMILY substring, not one spelling — the live API serves
      * `mimo-v2.5` while docs say `mimo-2.5` (iOS 72968c4f).
+     *
+     * [T-thinking-vendor-shape-scope] Tier vocabulary belongs to the MODEL FAMILY, not
+     * to the wire shape that happens to render it. DeepSeek's legal set
+     * (low/medium/high/max) used to be applied only inside the vendor
+     * `DeepSeekSibling` emitter, so when a relay served the same id and the resolver
+     * fell back to portable `reasoning_effort`, the vocabulary went with the shape: an
+     * xhigh/ultra ask reached a relay that only knows the V4 ladder. Keeping the
+     * family rule here makes BOTH renderers clamp identically.
      */
-    fun clampEffortForModel(effort: String, lid: String): String =
-        if (effort == "xhigh" && (lid.contains("mimo") || lid.contains("agnes"))) "high" else effort
+    fun clampEffortForModel(effort: String, lid: String): String = when {
+        (effort == "xhigh" || effort == "ultra") &&
+            (lid.contains("mimo") || lid.contains("agnes") || isDeepSeekFamily(lid)) ->
+            if (effort == "ultra") "max" else "high"
+        else -> effort
+    }
+
+    /**
+     * The model belongs to a family whose effort ladder the vendor publishes and whose
+     * relays inherit. Matches the FAMILY substring, not one spelling: the live API
+     * serves `deepseek-v4.1-flash` while the catalog alias is `deepseek-flash`.
+     */
+    internal fun isDeepSeekFamily(lid: String): Boolean = lid.contains("deepseek")
 
     /**
      * Snap a requested tier onto the model's declared set, walking DOWN only.

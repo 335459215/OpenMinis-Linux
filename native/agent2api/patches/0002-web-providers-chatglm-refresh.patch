@@ -1,0 +1,50 @@
+diff --git a/crates/providers/src/providers/chatglm/account.rs b/crates/providers/src/providers/chatglm/account.rs
+index 58c106f..d49a702 100644
+--- a/crates/providers/src/providers/chatglm/account.rs
++++ b/crates/providers/src/providers/chatglm/account.rs
+@@ -193,14 +193,8 @@ pub(super) async fn normalize(input: proto::NormalizeInput) -> Result<proto::Nor
+                         "请提供智谱清言的访问令牌（accessToken）",
+                     ));
+                 }
+-                // 用户可能整段粘了 `chatglm_token=xxx;` 形态
+-                let token = plain_token
+-                    .trim()
+-                    .trim_start_matches("chatglm_token=")
+-                    .trim_end_matches(';')
+-                    .trim()
+-                    .to_string();
+-                (token, String::new(), "manual")
++                let (token, refresh) = manual_credentials(&plain_token, payload);
++                (token, refresh, "manual")
+             }
+         }
+     };
+@@ -288,3 +282,28 @@ fn token_from_text(content: &str) -> Result<String, GatewayError> {
+         .to_string())
+ }
+ 
++
++// The module owns credential normalization; hosts do not implement refresh themselves.
++fn manual_credentials(plain: &str, payload: &Value) -> (String, String) {
++    let token = plain.trim().trim_start_matches("chatglm_token=").trim_end_matches(';').trim().to_string();
++    let refresh = crate::store::pick(payload, &["refreshToken", "refresh_token"]);
++    (token, refresh)
++}
++
++#[cfg(test)] mod minis_refresh_tests {
++    use super::*;
++    #[test] fn manual_credentials_preserve_official_login_refresh_token() {
++        let payload = serde_json::json!({"accessToken":"test-access", "refreshToken":"test-refresh", "guest":false});
++        let (access, refresh) = manual_credentials("test-access", &payload);
++        assert_eq!(access,"test-access"); assert_eq!(refresh,"test-refresh");
++    }
++    #[test] fn manual_credentials_accept_refresh_alias_without_becoming_guest() {
++        let payload = serde_json::json!({"refresh_token":" test-refresh "});
++        assert_eq!(manual_credentials("chatglm_token=test-access;", &payload),
++            ("test-access".to_string(),"test-refresh".to_string()));
++    }
++    #[test] fn manual_credentials_without_refresh_remain_access_only() {
++        assert_eq!(manual_credentials("test-access", &serde_json::json!({})),
++            ("test-access".to_string(),String::new()));
++    }
++}

@@ -49,6 +49,15 @@ data class ResolvedPersonaPrompt(
         const val SCOPE_PROVIDER = "provider"
         const val SCOPE_GLOBAL = "global"
         const val SCOPE_BUILTIN = "builtin"
+
+        /**
+         * [T-persona-can-be-empty] The user explicitly chose "no persona".
+         * Distinct from [SCOPE_BUILTIN]: that one still injects SOUL.md's body,
+         * this one injects nothing at all — no personality paragraph, no
+         * prompt file. Settings shows it as a real row so the selection is a
+         * decision the user can see and undo, not the absence of one.
+         */
+        const val SCOPE_NONE = "none"
     }
 }
 
@@ -96,6 +105,17 @@ object PersonaPromptLogic {
     const val BUILTIN_ID = "soul"
     const val BUILTIN_FILE_NAME = "SOUL.md"
     const val FOLLOW_DEFAULT = ""
+
+    /**
+     * [T-persona-can-be-empty] Selecting this id means "no persona at all":
+     * the identity sentence (name) still goes into the prompt, but no
+     * personality body and no prompt file. It is NOT stored in `prompts` —
+     * it is a state of `selectedId`, so deleting/importing prompts cannot
+     * produce or remove it by accident.
+     */
+    const val NONE_ID = "__none__"
+    const val NONE_FILE_NAME = ""
+
     const val MAX_IMPORT_BYTES = 1_048_576
 
     fun builtinEntry(): PersonaPromptEntry = PersonaPromptEntry(
@@ -202,7 +222,14 @@ object PersonaPromptLogic {
         }
         if (!hasBuiltin) prompts.add(0, builtinEntry())
         val ids = prompts.map { it.id }.toSet()
-        val selected = if (index.selectedId in ids) index.selectedId else BUILTIN_ID
+        // [T-persona-can-be-empty] NONE_ID is a legal selection that is not an
+        // entry in `prompts`; repairing it onto BUILTIN_ID here would silently
+        // undo the user's "no persona" choice on the next index normalisation.
+        val selected = if (index.selectedId == NONE_ID || index.selectedId in ids) {
+            index.selectedId
+        } else {
+            BUILTIN_ID
+        }
         val providers = index.providerSelections.filter { (k, v) ->
             k.isNotBlank() && v in ids
         }
@@ -226,8 +253,12 @@ object PersonaPromptLogic {
             ?.takeIf { it.isNotBlank() }
             ?.let { normalized.providerSelections[it] }
             ?.takeIf { it in ids }
+        // [T-persona-can-be-empty] A provider mapping never carries NONE — the
+        // per-provider dropdown keeps FOLLOW_DEFAULT ("跟随即当前人格"), so an
+        // explicit "no persona" is always a global decision.
         val id = when {
             mapped != null -> mapped
+            normalized.selectedId == NONE_ID -> NONE_ID
             normalized.selectedId in ids -> normalized.selectedId
             else -> BUILTIN_ID
         }
@@ -236,6 +267,7 @@ object PersonaPromptLogic {
         // entry, and that must read as "default", not as a global selection
         // which does not exist.
         val scope = when {
+            id == NONE_ID -> ResolvedPersonaPrompt.SCOPE_NONE
             id == BUILTIN_ID -> ResolvedPersonaPrompt.SCOPE_BUILTIN
             mapped != null -> ResolvedPersonaPrompt.SCOPE_PROVIDER
             else -> ResolvedPersonaPrompt.SCOPE_GLOBAL
@@ -301,68 +333,6 @@ object PersonaPromptLogic {
             if (done) mapped else listOf(AgentContentPart.Text(block)) + mapped
         }
         return history.toMutableList().also { it[idx] = msg.copy(content = newContent, contentParts = newParts) }
-    }
-}
-
-object PersonaPromptCodec {
-    fun parse(json: String): PersonaPromptIndex {
-        if (json.isBlank()) return PersonaPromptLogic.emptyIndex()
-        return try {
-            val root = JSONObject(json)
-            val prompts = mutableListOf<PersonaPromptEntry>()
-            val arr = root.optJSONArray("prompts") ?: JSONArray()
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("id")
-                if (id.isBlank()) continue
-                prompts += PersonaPromptEntry(
-                    id = id,
-                    fileName = o.optString("fileName").ifBlank { id },
-                    storedName = o.optString("storedName"),
-                    builtin = o.optBoolean("builtin") || id == PersonaPromptLogic.BUILTIN_ID,
-                )
-            }
-            val providers = mutableMapOf<String, String>()
-            val sel = root.optJSONObject("providerSelections")
-            if (sel != null) {
-                val keys = sel.keys()
-                while (keys.hasNext()) {
-                    val k = keys.next()
-                    val v = sel.optString(k)
-                    if (k.isNotBlank() && v.isNotBlank()) providers[k] = v
-                }
-            }
-            PersonaPromptLogic.normalizeIndex(
-                PersonaPromptIndex(
-                    prompts = prompts,
-                    selectedId = root.optString("selectedId"),
-                    providerSelections = providers,
-                ),
-            )
-        } catch (_: Exception) {
-            PersonaPromptLogic.emptyIndex()
-        }
-    }
-
-    fun serialize(index: PersonaPromptIndex): String {
-        val normalized = PersonaPromptLogic.normalizeIndex(index)
-        val arr = JSONArray()
-        for (p in normalized.prompts) {
-            arr.put(
-                JSONObject()
-                    .put("id", p.id)
-                    .put("fileName", p.fileName)
-                    .put("storedName", p.storedName)
-                    .put("builtin", p.builtin),
-            )
-        }
-        val providers = JSONObject()
-        for ((k, v) in normalized.providerSelections) providers.put(k, v)
-        return JSONObject()
-            .put("prompts", arr)
-            .put("selectedId", normalized.selectedId)
-            .put("providerSelections", providers)
-            .toString()
     }
 }
 
@@ -433,7 +403,14 @@ object PersonaPromptLibrary {
         synchronized(lock) {
             val index = loadIndexLocked(context)
             val ids = index.prompts.map { it.id }.toSet()
-            val next = if (promptId in ids) promptId else PersonaPromptLogic.BUILTIN_ID
+            // [T-persona-can-be-empty] NONE_ID is not in `ids` — it is a state,
+            // not an entry — so it has to be accepted before the membership
+            // check that used to coerce every unknown id onto BUILTIN_ID.
+            val next = when {
+                promptId == PersonaPromptLogic.NONE_ID -> PersonaPromptLogic.NONE_ID
+                promptId in ids -> promptId
+                else -> PersonaPromptLogic.BUILTIN_ID
+            }
             persistLocked(context, index.copy(selectedId = next))
         }
     }
@@ -508,6 +485,17 @@ object PersonaPromptLibrary {
         synchronized(lock) {
             val index = loadIndexLocked(context)
             val (id, scope) = PersonaPromptLogic.resolveIdWithSource(index, providerInstanceId)
+            // [T-persona-can-be-empty] Empty body + empty file name, so every
+            // downstream reader (SystemPromptBuilder, the context sheet, the
+            // config bridge) sees "there is no persona" without a new branch.
+            if (id == PersonaPromptLogic.NONE_ID) {
+                return ResolvedPersonaPrompt(
+                    id = PersonaPromptLogic.NONE_ID,
+                    fileName = PersonaPromptLogic.NONE_FILE_NAME,
+                    body = "",
+                    scope = scope,
+                )
+            }
             val entry = index.prompts.find { it.id == id } ?: PersonaPromptLogic.builtinEntry()
             return ResolvedPersonaPrompt(
                 id = entry.id,

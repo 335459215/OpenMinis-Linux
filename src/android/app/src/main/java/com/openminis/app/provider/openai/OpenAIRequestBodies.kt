@@ -2,7 +2,6 @@ package com.openminis.app.provider.openai
 
 import android.util.Base64
 // [T-client-disguise-app-level] App 级伪装配置：请求层唯一入口。
-import com.openminis.app.data.ClientDisguisePrefs
 import com.openminis.app.data.model.AgentContentPart
 import com.openminis.app.data.model.AgentToolDefinition
 import com.openminis.app.data.model.LLMMessage
@@ -58,6 +57,7 @@ internal class OpenAIRequestBodies(
         val codexClientVersion: String
         /** [T-codex-client-fingerprint] Opt-in Codex-official identity headers. */
         val codexClientFingerprintEnabled: Boolean
+        val appClientIdentityEnabled: Boolean get() = true
         fun clampThinkingLevel(level: ThinkingLevel): ThinkingLevel
         val provider: com.openminis.app.provider.LLMProvider
     }
@@ -141,6 +141,7 @@ internal class OpenAIRequestBodies(
         if (!host.isMistral) {
             injectThinkingParams(body, thinkingLevel, maxTokens)
         }
+        com.openminis.app.provider.StreamTraceRecorder.recordRequest(body) // [T-thinking-request-trace]
 
         // [OpenMinis#191] Opt this request into Anthropic prompt caching.
         // OpenRouter passes the field through to Anthropic but never injects it
@@ -686,12 +687,9 @@ internal class OpenAIRequestBodies(
      * 返回 null 是「完全不动请求」的信号：调用方必须直接 return，这样未开启
      * 伪装的实例出站字节与改前逐字节一致。
      */
-    private fun activeDisguiseClientId(): String? {
-        ClientDisguisePrefs.clientForChannel(host.thinkingRuleInstanceId ?: "")
-            ?.let { return it }
-        // 回落：单渠道独立开关（旧行为，保持兼容）
-        return if (host.codexClientFingerprintEnabled) "codex-cli" else null
-    }
+    private fun activeDisguiseClientId(): String? = appClientIdentity(
+        host.appClientIdentityEnabled, host.thinkingRuleInstanceId, host.codexClientFingerprintEnabled,
+    )
 
     /**
      * [T-codex-client-fingerprint] 给 builder 打上官方 Codex 客户端身份头。
@@ -772,22 +770,16 @@ internal class OpenAIRequestBodies(
     }
 
     /**
-     * [T-android-xhigh-effort-clamp] Clamp the reasoning-effort string for
-     * model families whose backend only accepts low/medium/high and 400/422 on
-     * our `xhigh` tier: MiMo-2.5/Pro and Agnes. For these, `xhigh` → `high`;
-     * every other value passes through untouched, and every other model is
-     * unaffected. Applied at the single point where each branch would emit an
-     * effort string (Chat Completions reasoning_effort / reasoning.effort AND
-     * the Responses API reasoning.effort) so no branch can leak a raw xhigh.
-     * lowercase-contains match, mirroring the T-reasoning-effort-fallback keys.
+     * [T-android-xhigh-effort-clamp] Clamps the effort for families that reject
+     * `xhigh` (MiMo/Agnes/DeepSeek). The rule and its history live in
+     * [ThinkingEffort.clampEffortForModel]; this is the wire-side call site that
+     * makes every emitting branch go through it.
      */
     private fun clampEffortForModel(effort: String): String {
-        val lid = host.model.id.lowercase()
-        // [T-fallback-thinking-preclamp] Match the FAMILY substring, not one
-        // spelling: catalog docs say "MiMo-2.5" but the live API returns
-        // "mimo-v2.5" / "mimo-v2.5-pro", which the old "mimo-2.5" match missed
-        // (mirrors iOS 72968c4f).
-        return if (effort == "xhigh" && (lid.contains("mimo") || lid.contains("agnes"))) "high" else effort
+        // [T-thinking-vendor-shape-scope] One owner, not two: a copy of the
+        // mim/agnes rule used to sit here, so the DeepSeek family clamp added
+        // to ThinkingEffort silently did nothing on this path.
+        return ThinkingEffort.clampEffortForModel(effort, host.model.id.lowercase())
     }
 
     /**
@@ -831,11 +823,13 @@ internal class OpenAIRequestBodies(
             isDashScope = host.isDashScope,
             isXAI = host.isXAI,
             offEffort = host.explicitOffEffort(),
+            // [T-thinking-one-contract] vendor host vs relay: the model-id rules
+            // below cannot tell the two apart on their own.
+            endpointHost = host.basePath,
         )
         val trace = ThinkingRuleResolver.apply(body, ctx)
-        // [T-thinking-rules-observability] Design §8 / GH OpenMinis#100: which rule
-        // actually won must be inspectable, or a rule layer just replaces one hidden
-        // variable with a more complicated one. minis-config exposure is Phase 2.
+        // [T-thinking-rules-observability] Design §8 / GH OpenMinis#100: which rule won
+        // must be inspectable, or a rule layer just swaps one hidden variable for another.
         com.openminis.app.logging.AppLogger.info(
             "Thinking",
             "[resolve] model=${host.model.id} level=${level.name} ${trace.logLine}",

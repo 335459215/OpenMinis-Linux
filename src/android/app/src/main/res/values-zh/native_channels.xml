@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="native_account_action_help">仅针对当前账号执行，结果在此显示。</string>
+    <string name="native_account_add">添加账号</string>
+    <string name="native_account_available">可用</string>
+    <string name="native_account_name">账号名称</string>
+    <string name="native_account_needs_login">需要重新登录</string>
+    <string name="native_account_unavailable">未就绪</string>
+    <string name="native_accounts">账号</string>
+    <string name="native_action_checkin">签到</string>
+    <string name="native_action_keepalive">保活</string>
+    <string name="native_action_refresh">续期</string>
+    <string name="native_action_usage">余额与用量</string>
+    <string name="native_channel_unavailable">暂不可用</string>
+    <string name="native_channels_title">渠道</string>
+    <string name="native_empty">暂无内容</string>
+    <string name="native_login_sms">短信登录</string>
+    <string name="native_login_submit">登录</string>
+    <string name="native_login_unavailable">暂无可用的原生登录方式</string>
+    <string name="native_models">模型</string>
+    <string name="native_phone">手机号</string>
+    <string name="native_sms_captcha_required">需要完成验证后才能提交验证码。</string>
+    <string name="native_sms_code">验证码</string>
+    <string name="native_sms_retry">%1$d 秒后重试</string>
+    <string name="native_sms_send">发送验证码</string>
+    <string name="native_tasks">任务</string>
+</resources>

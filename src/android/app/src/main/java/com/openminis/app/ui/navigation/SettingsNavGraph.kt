@@ -12,13 +12,22 @@ import com.openminis.app.ui.settings.SettingsCategory
 import com.openminis.app.ui.settings.SettingsCategoryScreen
 import com.openminis.app.ui.settings.SettingsScreen
 
-/** Home/category routes live apart from leaf features to keep the navigation root small. */
+/**
+ * [T-settings-nested] Three levels, one route each:
+ * root (a bottom tab, two rows) → index (ten rows) → category / leaf page.
+ *
+ * `Routes.SETTINGS_CATEGORY` is unchanged, so a restored back stack from before
+ * the index existed still resolves — it simply pops one level further than the
+ * user expects, which is the safe direction.
+ */
 internal fun NavGraphBuilder.settingsHomeRoutes(navController: NavHostController) {
+    // [T-settings-flat-root] 根页直接印七个模型/连接目的地加六个分类入口，
+    // 原来那层 `settings/index` 中间页已删除 —— 它渲染的就是这份内容。
     composable(Routes.SETTINGS) {
         SettingsScreen(
             onBack = { navController.safePopBackStack() },
-            onCategoryClick = { navController.safeNavigate(Routes.settingsCategory(it.id)) },
             onAppearanceClick = { navController.safeNavigate(Routes.APPEARANCE) },
+            onCategoryClick = { navController.safeNavigate(Routes.settingsCategory(it.id)) },
             onNavigate = { navController.safeNavigate(it) },
         )
     }

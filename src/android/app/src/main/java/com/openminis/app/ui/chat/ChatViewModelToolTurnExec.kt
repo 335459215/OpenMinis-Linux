@@ -44,13 +44,12 @@ import java.util.concurrent.ConcurrentHashMap
  *      call gets its error part and FAILED block here — it never executes.
  *   2. EXECUTE ([executePlannedToolTurn]) — concurrent by lane:
  *      side-effect-free calls ([ToolCallLanes] CONCURRENT) overlap each
- *      other and any barrier; barriers (shell / write / stateful surface /
+ *      other within a read batch; barriers (shell / write / stateful surface /
  *      spawn fan-out) chain strictly in emission order; a concurrent call
  *      positioned after a barrier joins that barrier first. The model's
  *      emission order IS its dependency declaration — a call emitted after
- *      a write may assume the write happened, and reads emitted before a
- *      barrier never delay it (reads have no side effects another call
- *      could observe).
+ *      a write may assume the write happened. A mutation waits for earlier
+ *      reads so it cannot change the data they are still observing.
  *   3. ASSEMBLE — back in the agent loop: resultParts are appended in the
  *      order the model emitted the calls, so the transcript matches the
  *      model's intent regardless of completion order.
@@ -650,36 +649,22 @@ internal suspend fun ChatViewModel.executePlannedToolTurn(
         executedParts = ConcurrentHashMap(),
     )
     if (plan.plannedCalls.isEmpty()) return execution
-    val laneSemaphore = Semaphore(ToolLimitPrefs.toolCallConcurrency())
-    coroutineScope {
-        var barrierChain: Job? = null
-        var spawnFanOutLaunched = false
-        for (call in plan.plannedCalls) {
-            if (SubAgentKind.isSpawnTool(call.name)) {
-                if (!spawnFanOutLaunched) {
-                    spawnFanOutLaunched = true
-                    val prev = barrierChain
-                    barrierChain = launch {
-                        prev?.join()
-                        fanOutSpawnCalls(ctx, plan.plannedCalls, execution)
-                    }
-                }
-                continue
-            }
-            if (call.lane == ToolCallLane.BARRIER) {
-                val prev = barrierChain
-                barrierChain = launch { prev?.join(); runPlannedCall(ctx, call, execution.executedParts) }
-            } else {
-                // Concurrent read: wait for earlier barriers, then take a
-                // semaphore permit. Joining BEFORE acquiring prevents a permit
-                // from being parked while waiting on a barrier.
-                val prev = barrierChain
-                launch {
-                    prev?.join()
-                    laneSemaphore.withPermit { runPlannedCall(ctx, call, execution.executedParts) }
-                }
-            }
+    val batches = ArrayList<Pair<ToolCallLane, suspend () -> Unit>>()
+    var index = 0
+    while (index < plan.plannedCalls.size) {
+        val call = plan.plannedCalls[index]
+        if (SubAgentKind.isSpawnTool(call.name)) {
+            // Only adjacent spawn calls share a fan-out. Never move a later spawn
+            // ahead of an intervening write/read dependency.
+            val start = index
+            while (index < plan.plannedCalls.size && SubAgentKind.isSpawnTool(plan.plannedCalls[index].name)) index++
+            val peers = plan.plannedCalls.subList(start, index).toList()
+            batches += ToolCallLane.BARRIER to suspend { fanOutSpawnCalls(ctx, peers, execution) }
+        } else {
+            batches += call.lane to suspend { runPlannedCall(ctx, call, execution.executedParts) }
+            index++
         }
     }
+    com.openminis.app.tools.ToolCallScheduler.execute(batches, ToolLimitPrefs.toolCallConcurrency())
     return execution
 }

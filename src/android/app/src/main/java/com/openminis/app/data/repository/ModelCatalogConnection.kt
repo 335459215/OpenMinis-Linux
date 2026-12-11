@@ -15,13 +15,17 @@ internal data class ModelCatalogConnection(
     val createdAt: Long,
     val credentialRevision: Long,
     val headerRevision: Long,
+    val providerId: String,
+    val runtimeRevision: Long,
 ) {
     companion object {
-        fun from(instance: ProviderInstance, credentialRevision: Long, headerRevision: Long) =
+        fun from(instance: ProviderInstance, credentialRevision: Long, headerRevision: Long,
+            runtimeRevision: Long = CatalogRuntimeRevision.capture(instance.id, instance.providerType)) =
             ModelCatalogConnection(
                 instance.providerType, instance.credentialType, instance.effectiveBaseURL,
                 instance.customUserAgent, instance.useResponsesAPI, instance.azureMode,
                 instance.createdAt, credentialRevision, headerRevision,
+                instance.id, runtimeRevision,
             )
     }
 }

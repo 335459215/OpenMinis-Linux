@@ -7,10 +7,9 @@ import com.openminis.app.data.model.ThinkingLevel
  *
  * ## Why this exists
  *
- * Four providers drive thinking with a NUMERIC token budget rather than an
+ * Three providers drive thinking with a NUMERIC token budget rather than an
  * effort string: Gemini 2.5 (`thinkingBudget`), Qwen/DashScope
- * (`thinking_budget`), Anthropic legacy (`budget_tokens`) and the Zen free lane
- * (`max_completion_tokens`) that shipped until 2026-10-17. Each grew its own
+ * (`thinking_budget`) and Anthropic legacy (`budget_tokens`). Each grew its own
  * hardcoded ladder, and each one
  * collapsed in the same way — the top rungs were pinned to the model's own
  * ceiling:
@@ -19,7 +18,7 @@ import com.openminis.app.data.model.ThinkingLevel
  *
  * so on any model whose capacity sits near that ceiling the three rungs sent
  * byte-identical numbers. The user drags a slider, the request does not change.
- * Live evidence from the device's own Zen free catalogue: of 9 configured
+ * Live evidence from one shipped catalogue: of 9 configured
  * models, 4 (big-pickle, mimo-v2.5, mimo-v2.6, ling-3.1 — capacities 32000 /
  * 32768) had XHIGH/MAX/ULTRA all clipped to the same value. Absolute ladders
  * cannot fix this: a constant that is below one model's ceiling is above

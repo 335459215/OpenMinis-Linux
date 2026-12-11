@@ -336,6 +336,10 @@ internal fun ChatSheetsHost(
     if (showModelPicker.value) {
         val config by providerRepository.config.collectAsStateWithLifecycle()
         val activeEntryId by viewModel.activeEntryId.collectAsStateWithLifecycle()
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val publicFacade = remember(context, providerRepository) {
+            com.openminis.app.routing.ModelFacadeRuntime.get(context, providerRepository)
+        }
 
         // When the user picks a model whose output is image/audio/video, defer
         // the actual binding behind a confirmation dialog — those models can't
@@ -367,6 +371,16 @@ internal fun ChatSheetsHost(
             defaultPrimaryGroupId = config.defaultPrimaryGroupId,
             config = config,
             providerRepository = providerRepository,
+            onSelectPublicModel = { publicModelId ->
+                val choice = publicFacade.catalog.value.models.firstOrNull { it.id == publicModelId }
+                val label = choice?.model?.let(::nonTextLabelFor)
+                if (choice != null && label != null) {
+                    pendingNonTextSelection = PendingNonTextSelection.PublicModel(publicModelId, choice.displayLabel, label)
+                } else {
+                    viewModel.selectPublicModel(publicModelId)
+                    showModelPicker.value = false
+                }
+            },
             onSelectGroup = { groupId ->
                 val group = availableGroups.firstOrNull { it.id == groupId }
                 val firstEntry = group?.memberEntryIds?.firstNotNullOfOrNull(::entryById)
@@ -439,6 +453,7 @@ internal fun ChatSheetsHost(
                         is PendingNonTextSelection.GroupEntry ->
                             viewModel.selectGroupEntry(sel.groupId, sel.entryId)
                         is PendingNonTextSelection.Entry -> viewModel.selectEntry(sel.entryId)
+                        is PendingNonTextSelection.PublicModel -> viewModel.selectPublicModel(sel.publicModelId)
                     }
                     pendingNonTextSelection = null
                     showModelPicker.value = false

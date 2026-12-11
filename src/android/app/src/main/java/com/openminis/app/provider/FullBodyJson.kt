@@ -14,17 +14,42 @@ import org.json.JSONObject
  * thread; only the PARSE moves to `Dispatchers.Default` (== CPU core count,
  * sized for compute).
  *
- * Defense is centralized here too: a raw `org.json.JSONException` escaping the
- * provider names tokenizer internals ("Value data of type java.lang.String
- * cannot be converted..."), not the actual mismatch. Anthropic/Gemini
- * previously let it escape; OpenAI's chat-completions JSON branch already
- * wrapped it. All three now throw [LLMError.DecodingError] with the endpoint
- * label and a bounded body prefix — the same shape the sniff branch
- * ([T-stream-content-type-sniff]) already used, so the agent-loop handling
- * chain (persisted inline errors, retry affordance) treats all three
- * identically.
+ * [T-fullbodyjson-bom-and-empty] OpenAI-compatible relays occasionally answer a
+ * JSON request with a body that starts with a UTF-8 BOM (`\uFEFF`) or is empty /
+ * whitespace-only. `JSONObject(raw)` rejects both: a BOM is not JSON whitespace
+ * (RFC 8259), so it throws "Value ? of type java.lang.String cannot be converted
+ * to JSONObject" whose `message` the wrapper renders as "…but got: ?" — with
+ * `raw.take(120)` after a zero-width BOM the excerpt renders EMPTY, which is
+ * exactly the "but got: " tail users report. Both causes are structural, not
+ * per-relay, so the fix lives here:
+ *
+ *  1. BOM is stripped before parsing.
+ *  2. Whitespace-only / empty bodies get a message that states the actual fact
+ *     ("empty body (N bytes) …") instead of an org.json internal string.
+ *  3. Non-object, non-empty bodies keep the bounded raw excerpt, taken from the
+ *     STRIPPED text so control characters and BOMs cannot blank out the tail.
  */
 internal object FullBodyJson {
+
+    /**
+     * Strips leading BOMs and whitespace from a decoded body. BOMs are not JSON
+     * whitespace per RFC 8259, yet `InputStreamReader` over UTF-8 keeps U+FEFF
+     * as a real char — relays that prepend it made every non-streaming answer
+     * throw. The loop strips repeats (`\uFEFF\uFEFF{`).
+     *
+     * U+FFFE is included because it is the same marker decoded with the wrong
+     * endianness; it is not valid JSON either and produces the same blank
+     * excerpt. \uFEFF is listed once — spelling it repeatedly (as the upstream
+     * patch did) reads like a multi-BOM list but strips nothing extra.
+     */
+    internal fun stripBomAndTrim(raw: String): String {
+        var s = raw
+        while (true) {
+            val trimmed = s.trimStart('\uFEFF', '\uFFFE', ' ', '\t', '\r', '\n')
+            if (trimmed.length == s.length) return s.trim()
+            s = trimmed
+        }
+    }
 
     /**
      * Parses [raw] on `Dispatchers.Default`. [debugLabel] names the endpoint /
@@ -34,13 +59,22 @@ internal object FullBodyJson {
      */
     internal suspend fun parse(raw: String, debugLabel: String): JSONObject =
         withContext(Dispatchers.Default) {
+            val prepared = stripBomAndTrim(raw)
             try {
-                JSONObject(raw)
+                JSONObject(prepared)
             } catch (e: Exception) {
+                // [T-fullbodyjson-bom-and-empty] An org.json exception on an
+                // empty string is "end of input at character 0" — meaningless
+                // to a user. Say what actually arrived instead.
+                val excerpt =
+                    if (prepared.isEmpty()) {
+                        "empty body (${raw.length} bytes after trim) — upstream returned no JSON"
+                    } else {
+                        prepared.take(120).replace('\n', ' ')
+                    }
                 throw LLMError.DecodingError(
                     IllegalStateException(
-                        "expected a JSON object body ($debugLabel) but got: " +
-                            raw.take(120).replace('\n', ' '),
+                        "expected a JSON object body ($debugLabel) but got: $excerpt",
                         e,
                     ),
                 )

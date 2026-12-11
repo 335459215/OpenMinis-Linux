@@ -7,6 +7,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.navigation.Routes
+import com.openminis.app.ui.channels.ModuleChannelDetailRoute
 import com.openminis.app.ui.settings.AddAgentLoopGroupsScreen
 import com.openminis.app.ui.settings.AddAgentLoopModelsScreen
 import com.openminis.app.ui.settings.AddCustomModelScreen
@@ -14,6 +15,7 @@ import com.openminis.app.ui.gateway.GatewaySettingsScreen
 import com.openminis.app.ui.settings.AddModelsToGroupScreen
 import com.openminis.app.ui.settings.AddProviderScreen
 import com.openminis.app.ui.settings.ModelEntryDetailScreen
+import com.openminis.app.ui.settings.ModelCatalogScreen
 import com.openminis.app.ui.settings.ModelGroupDetailScreen
 import com.openminis.app.ui.settings.ModelGroupsScreen
 import com.openminis.app.ui.settings.ProviderDetailScreen
@@ -46,6 +48,10 @@ internal fun NavGraphBuilder.providerRoutes(
             onVoiceServiceClick = { instanceId ->
                 navController.safeNavigate(Routes.shadowVoiceDetail(instanceId))
             },
+            onModelsClick = { navController.safeNavigate(Routes.MODEL_CATALOG) },
+            onModuleChannelClick = { channelId ->
+                navController.safeNavigate(Routes.moduleChannelDetail(channelId))
+            },
         )
     }
 
@@ -72,6 +78,7 @@ internal fun NavGraphBuilder.providerRoutes(
     composable(Routes.GATEWAY_SETTINGS) {
         GatewaySettingsScreen(
             onBack = { navController.safePopBackStack() },
+            providerRepository = providerRepository,
         )
     }
 
@@ -93,6 +100,37 @@ internal fun NavGraphBuilder.providerRoutes(
             onVoiceServiceClick = { id ->
                 navController.safeNavigate(Routes.shadowVoiceDetail(id))
             },
+        )
+    }
+
+    // [T-model-catalog-aggregate] Merged model list. Tapping a row opens that
+    // model's own settings — the same destination the provider detail page
+    // reaches, just from the model side instead of the channel side.
+    composable(Routes.MODEL_CATALOG) {
+        ModelCatalogScreen(
+            providerRepository = providerRepository,
+            onBack = { navController.safePopBackStack() },
+            onModelClick = { instanceId, entryId ->
+                navController.safeNavigate(Routes.modelEntryDetail(instanceId, entryId))
+            },
+            onGroupClick = { groupId ->
+                navController.safeNavigate(Routes.modelGroupDetail(groupId))
+            },
+        )
+    }
+
+    // [T-module-channel-in-provider-detail] A module channel reached from the
+    // provider list. Same content as A2aSettingsActivity (accounts / models /
+    // tasks), but as a nav destination so the provider list stays the single
+    // front door for everything the user added.
+    composable(
+        route = Routes.MODULE_CHANNEL_DETAIL,
+        arguments = listOf(navArgument("channelId") { type = NavType.StringType }),
+    ) { backStackEntry ->
+        val channelId = backStackEntry.arguments?.getString("channelId") ?: return@composable
+        ModuleChannelDetailRoute(
+            channelId = channelId,
+            onBack = { navController.safePopBackStack() },
         )
     }
 

@@ -75,6 +75,10 @@ internal fun ChatTopBarActions(
     onOpenTerminal: () -> Unit,
     onBrowseChatFiles: () -> Unit,
     onOpenGitPanel: () -> Unit,
+    // [T-topbar-four-icons] 清单与团队两个图标要落在「权限」和「更多」之间：
+    // 权限是状态、中间是抽屉、最右是全部动作，这是效果图的顺序。把它们交给
+    // 这里插进同一行，顶栏就只有一个 Row，五个图标不会各占一行。
+    middleActions: @Composable () -> Unit = {},
 ) {
     // [P0-6] High-frequency entries promoted out of the "..."
     // menu into direct icons when the bar has room (≥600dp —
@@ -98,7 +102,11 @@ internal fun ChatTopBarActions(
         showChatMenu.value = true
         page = ChatActionPage.SESSION
     }
-    ChatSendModeControl()
+    // [T-topbar-four-icons] 五个 48dp 的按钮并排在 360dp 宽的屏上就是 240dp，
+    // 中间的居中标题被挤到 0 宽 —— 实测顶栏只剩图标、标题完全消失。所以顶栏
+    // 只留四个（权限 / 清单 / 团队 / 更多），发送模式搬到输入框那一行，那里本来
+    // 就有「这一句怎么发」的语境（见 ChatScreen 的 composer 按钮行）。
+    middleActions()
     // iOS: "..." circle button → dropdown menu
     Box {
         IconButton(onClick = { page = ChatActionPage.ROOT; showChatMenu.value = true }) {

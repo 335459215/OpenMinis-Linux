@@ -24,12 +24,12 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Terminal
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -197,7 +197,6 @@ fun MCPIntegrationsScreen(
         // [T-mcp-approval-ui] Decision inbox for waiting clients; silent when idle.
         val approvalRuntime = remember { McpServerManager.ensureApprovalRuntime() }
         McpApprovalSection(approvalRuntime) { McpServerManager.approvalSurface() }
-        Spacer(Modifier.height(24.dp))
     }
 
     if (showAddSheet) {

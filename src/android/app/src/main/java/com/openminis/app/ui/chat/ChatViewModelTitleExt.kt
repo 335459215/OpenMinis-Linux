@@ -212,7 +212,16 @@ internal fun ChatViewModel.generateSessionTitleIfNeeded() {
                     // models where OFF is still a no-op (e.g. Qwen3, which thinks by
                     // default), keep the T334 budget bump so it can finish thinking
                     // and still emit the JSON. Unified with regenerateTitle's ladder.
-                    val titleMaxTokens = if (provider.model.supportsReasoning == true) 2048 else 100
+                    // [T-model-capability-union] `provider.model` can now come from
+                    // the routing facade, whose merged row leaves supportsReasoning
+                    // null when no channel declared it (it no longer repeats the
+                    // unknown-model stamp). A budget decision must not read that
+                    // silence as "cannot reason" — that is what `== true` would do,
+                    // and it would drop this call from 2048 to 100 tokens for
+                    // exactly the models the comment below is about. `!= false`
+                    // keeps the old behaviour: stated false → small budget,
+                    // stated true or unstated → room to finish thinking.
+                    val titleMaxTokens = if (provider.model.supportsReasoning != false) 2048 else 100
                     val response = provider.sendMessage(
                         messages = listOf(LLMMessage(role = LLMMessage.Role.USER, content = prompt)),
                         systemPrompt = effectiveSystemPrompt,

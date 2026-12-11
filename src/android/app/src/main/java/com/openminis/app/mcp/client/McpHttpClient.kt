@@ -4,13 +4,21 @@ import com.openminis.app.mcp.client.McpJsonRpc.McpError
 import com.openminis.app.network.withDohDns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Call
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.ConnectException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.ReentrantLock
 
 /**
  * [T-mcp-native] Native Streamable-HTTP (MCP 2025-03-26+) transport — the
@@ -70,17 +78,26 @@ class McpHttpClient(
             .build()
     }
 
-    private val lock = Any()
+    private val lock = ReentrantLock()
+    private val stateLock = Any()
+    private val generation = AtomicLong()
+    private val activeCalls = ConcurrentHashMap.newKeySet<Call>()
 
     @Volatile private var sessionId: String? = null
     @Volatile private var initialized = false
 
-    override fun ensureInitialized() {
+    override fun ensureInitialized() = ensureInitialized(null)
+
+    private fun ensureInitialized(options: McpRequestOptions?) {
         if (initialized) return
-        synchronized(lock) {
+        if (options == null) lock.lockInterruptibly() else if (!lock.tryLock(
+                options.remainingBudgetMs(), TimeUnit.MILLISECONDS,
+            )) throw McpError(McpError.TIMEOUT, "absolute MCP deadline exceeded while awaiting initialize")
+        try {
             if (initialized) return
+            val expectedGeneration = generation.get()
             val id = McpJsonRpc.nextId()
-            val result = post(McpJsonRpc.request(id, "initialize", McpJsonRpc.initializeParams()), id)
+            val result = post(McpJsonRpc.request(id, "initialize", McpJsonRpc.initializeParams()), id, options)
             val serverVersion = result?.optString("protocolVersion", "") ?: ""
             if (serverVersion.isNotEmpty() && serverVersion != McpJsonRpc.PROTOCOL_VERSION) {
                 // Downgrade notice only — servers answer with the version THEY
@@ -91,9 +108,16 @@ class McpHttpClient(
             }
             // notifications/initialized — fire and forget (202 is success).
             runCatching {
-                post(McpJsonRpc.notification("notifications/initialized"), wantId = null)
+                post(McpJsonRpc.notification("notifications/initialized"), wantId = null, options = options)
             }
-            initialized = true
+            synchronized(stateLock) {
+                if (generation.get() != expectedGeneration) {
+                    throw McpError(McpError.CONNECTION_ERROR, "MCP session closed during initialize")
+                }
+                initialized = true
+            }
+        } finally {
+            lock.unlock()
         }
     }
 
@@ -116,14 +140,18 @@ class McpHttpClient(
         }
     }
 
-    override fun callTool(tool: String, arguments: JSONObject): JSONObject {
-        ensureInitialized()
+    override fun callTool(tool: String, arguments: JSONObject): JSONObject = callTool(tool, arguments, null)
+
+    override fun callTool(tool: String, arguments: JSONObject, options: McpRequestOptions?): JSONObject {
+        val bounded = (options ?: McpRequestOptions()).withDeadline()
+        ensureInitialized(bounded)
         val id = McpJsonRpc.nextId()
         val params = JSONObject().apply {
             put("name", tool)
             put("arguments", arguments)
+            if (bounded.onProgress != null) put("_meta", JSONObject().put("progressToken", id))
         }
-        return post(McpJsonRpc.request(id, "tools/call", params), id)
+        return post(McpJsonRpc.request(id, "tools/call", params), id, bounded)
             ?: throw McpError(McpError.PROTOCOL_ERROR, "tools/call returned no result")
     }
 
@@ -183,10 +211,13 @@ class McpHttpClient(
     override fun close() {
         // OkHttp connections are pooled app-wide; nothing server-specific to
         // tear down. Session state is dropped so a later reuse re-handshakes.
-        synchronized(lock) {
+        val closing = synchronized(stateLock) {
+            generation.incrementAndGet()
             initialized = false
             sessionId = null
+            activeCalls.toList()
         }
+        closing.forEach { it.cancel() }
     }
 
     /**
@@ -194,10 +225,28 @@ class McpHttpClient(
      * (null for notifications / 202 replies). Throws [McpError] on transport
      * or JSON-RPC level failures.
      */
-    private fun post(payload: JSONObject, wantId: Int?): JSONObject? {
-        val body = payload.toString().toRequestBody(JSON_MEDIA)
+    private fun post(payload: JSONObject, wantId: Int?, options: McpRequestOptions? = null): JSONObject? {
+        val encoded = payload.toString().toRequestBody(JSON_MEDIA)
+        // OkHttp can replay repeatable POST bodies after 408 or 503/Retry-After:0
+        // even without a transport exception. MCP calls may already have changed
+        // remote state: only our explicit pre-connect retry below is safe.
+        val body = object : RequestBody() {
+            override fun contentType() = encoded.contentType()
+            override fun contentLength() = encoded.contentLength()
+            override fun isOneShot() = true
+            override fun writeTo(sink: BufferedSink) = encoded.writeTo(sink)
+        }
+        val requestGeneration = generation.get()
+        val bounded = (options ?: McpRequestOptions()).withDeadline()
+        val aborted = AtomicBoolean(false)
+        val active = AtomicReference<Call?>()
+        bounded.onAbortHandle?.invoke {
+            aborted.set(true)
+            active.get()?.cancel()
+        }
         var connectAttempts = 0
         while (true) {
+            if (aborted.get()) throw McpError(McpError.ABORTED, bounded.abortReason ?: "Aborted")
             connectAttempts++
             val builder = Request.Builder().url(url).post(body)
             // User headers first, then the protocol-mandated overrides — a
@@ -215,8 +264,19 @@ class McpHttpClient(
             sessionId?.let { builder.header("Mcp-Session-Id", it) }
             if (initialized) builder.header("MCP-Protocol-Version", negotiatedVersion)
 
+            val requestClient = bounded.timeoutMs?.takeIf { it > 0 }?.let {
+                http.newBuilder().readTimeout(it, TimeUnit.MILLISECONDS).build()
+            } ?: http
+            val call = requestClient.newCall(builder.build())
+            call.timeout().timeout(bounded.remainingBudgetMs(), TimeUnit.MILLISECONDS)
+            active.set(call)
+            synchronized(stateLock) {
+                activeCalls.add(call)
+                if (generation.get() != requestGeneration) call.cancel()
+            }
+            if (aborted.get()) call.cancel()
             try {
-                http.newCall(builder.build()).execute().use { resp ->
+                call.execute().use { resp ->
                     if (resp.code == 401 && oauthConfigured) {
                         throw McpError(
                             McpError.AUTH_REQUIRED,
@@ -233,7 +293,9 @@ class McpHttpClient(
                     // Capture the session id from whichever response carries it
                     // (servers send it on the initialize reply).
                     resp.header("Mcp-Session-Id")?.takeIf { it.isNotEmpty() }?.let {
-                        sessionId = it
+                        synchronized(stateLock) {
+                            if (generation.get() == requestGeneration) sessionId = it
+                        }
                     }
                     if (wantId == null || resp.code == 202) return null
                     val ct = resp.header("Content-Type") ?: ""
@@ -251,7 +313,21 @@ class McpHttpClient(
                                 McpError.PROTOCOL_ERROR,
                                 "no JSON-RPC reply for id=$wantId (content-type=$ct, empty body)",
                             )
-                        val reply = McpJsonRpc.extractResponseStreaming(stream, ct, wantId)
+                        val reply = McpJsonRpc.extractResponseStreaming(stream, ct, wantId) { notification ->
+                            if (notification.optString("method") == "notifications/progress") {
+                                val params = notification.optJSONObject("params") ?: return@extractResponseStreaming
+                                if (McpJsonRpc.idKey(params.opt("progressToken")) != wantId.toString()) return@extractResponseStreaming
+                                val progress = params.optDouble("progress", Double.NaN)
+                                if (!progress.isNaN()) runCatching {
+                                    bounded.onProgress?.invoke(McpProgress(
+                                        progress,
+                                        params.optDouble("total", Double.NaN).takeUnless { it.isNaN() },
+                                        params.optString("message").takeIf { it.isNotEmpty() },
+                                        params,
+                                    ))
+                                }
+                            }
+                        }
                             ?: throw McpError(
                                 McpError.PROTOCOL_ERROR,
                                 "no JSON-RPC reply for id=$wantId (content-type=$ct, stream exhausted)",
@@ -269,15 +345,22 @@ class McpHttpClient(
             } catch (e: McpError) {
                 throw e
             } catch (e: ConnectException) {
+                if (aborted.get()) throw McpError(McpError.ABORTED, bounded.abortReason ?: "Aborted")
                 // Connect-phase only retry: nothing reached the server.
                 if (connectAttempts < 2) continue
                 throw McpError(McpError.CONNECTION_ERROR, "connect failed: ${e.message}")
             } catch (e: java.net.SocketTimeoutException) {
+                if (aborted.get()) throw McpError(McpError.ABORTED, bounded.abortReason ?: "Aborted")
                 val msg = e.message ?: ""
                 if (msg.contains("connect", true) && connectAttempts < 2) continue
                 throw McpError(McpError.TIMEOUT, "timed out: $msg")
             } catch (e: IOException) {
+                if (aborted.get()) throw McpError(McpError.ABORTED, bounded.abortReason ?: "Aborted")
+                if (e is java.io.InterruptedIOException) throw McpError(McpError.TIMEOUT, "absolute MCP request deadline exceeded; tool outcome may be uncertain")
                 throw McpError(McpError.CONNECTION_ERROR, e.message ?: e.javaClass.simpleName)
+            } finally {
+                activeCalls.remove(call)
+                active.compareAndSet(call, null)
             }
         }
     }

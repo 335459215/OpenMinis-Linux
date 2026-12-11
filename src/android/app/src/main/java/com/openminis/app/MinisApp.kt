@@ -365,16 +365,14 @@ class MinisApp : Application(), ImageLoaderFactory {
         // Possibly null (runCatching-guarded); readers tolerate null.
         AppGraph.installEvolutionEngine(evolutionEngineInstance)
         appContainer.webAppShortcutRepository = WebAppShortcutRepository(database.webAppShortcutDao())
-        // [G-P1 原生网关] 供给 ProviderFactory 的 gateway 分支（渠道池就绪前 factory 抛错）。
-        val gatewayRepository = com.openminis.app.gateway.store.GatewayRepository.getInstance(this)
-        com.openminis.app.gateway.GatewayRuntime.repository = gatewayRepository
-        gatewayRepository.onCatalogChanged = {
-            appCoroutineScopes.io.launch {
-                providerRepository.config.value.instances
-                    .filter { it.providerType == com.openminis.app.data.model.ProviderType.gateway }
-                    .forEach { providerRepository.refreshModels(it, forceRefresh = true) }
-            }
-        }
+        com.openminis.app.gateway.GatewayCatalogCoordinator.install(
+            this, appCoroutineScopes.io, providerRepository,
+        )
+        // [T-gateway-routing-screen] Router reads its five knobs from RouteTuning on every
+        // decision, so they must be loaded before the first request can route. Installing
+        // here (right after the gateway coordinator) keeps the values available even when
+        // the user never opens the settings page.
+        runCatching { com.openminis.app.gateway.router.RouteTuning.install(this) }
         MinisAppAsyncInit.startWarmup(appContainer)
 
         // T-android-safemode-lateinit-crash: UI deps are ready, so set the flag early — a late non-UI failure must not lock the user out.

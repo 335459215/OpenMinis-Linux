@@ -567,10 +567,13 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
 internal object TaskAnchor {
     const val MAX_CHARS = 1200
 
+    // [T-standing-fact-not-order] Same rule as the standing-rules line: name
+    // the fact, never a moment to act. "re-read this if long tool loops made
+    // you lose track" told the model to interrupt a tool loop and go back
+    // over the prompt, which surfaced as prose between tool calls.
     const val HEADER =
         "Session task anchor (the session's original task, from its first user " +
-            "message; re-read this if long tool loops made you lose track — it still " +
-            "applies until the user completes it or replaces it):"
+            "message; it still applies until the user completes it or replaces it):"
 
     /**
      * Extract the first `"type":"text"` element's `value` from a raw
@@ -648,9 +651,15 @@ internal object StandingContract {
         }
         if (blocks.isEmpty()) return null
         val listed = blocks.joinToString(", the ", prefix = "the ", postfix = " blocks in this prompt")
-        return "Standing-rules reminder: $listed are BINDING instructions — " +
-            "re-read them before starting any multi-step or destructive action; " +
-            "the user's latest message still wins any conflict."
+        // [T-standing-fact-not-order] States the constraint, never orders an
+        // action. The old tail said "re-read them before starting any
+        // multi-step or destructive action" — an instruction to stop mid-run
+        // and go back over the prompt, which is exactly what produced prose
+        // between tool calls (upstream #437). "the rule governs" carries the
+        // same binding force without naming a moment to act on it.
+        return "Standing rules in force: $listed are binding constraints — " +
+            "the rule governs every step of the work, including multi-step and " +
+            "destructive actions; the user's latest message still wins any conflict."
     }
 
     fun personalityLine(soulName: String?): String {

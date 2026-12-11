@@ -53,6 +53,10 @@ object Routes {
     const val SESSION_LIST = "sessions"
     const val CHAT = "chat/{sessionId}"
     const val SETTINGS = "settings"
+    // [T-settings-flat-root] 旧的 `settings/index` 中间页与它的路由常量一起删掉了：
+    // 根页现在直接印七个模型/连接目的地加六个分类入口，那一层渲染的内容就是这份。
+    // 旧的后备栈里若有 `settings/index`，Navigation 在恢复时会丢掉没有目的地的条目，
+    // 用户落在根页上，不会停在空白屏。
     const val SETTINGS_CATEGORY = "settings/category/{categoryId}"
     fun settingsCategory(categoryId: String) = "settings/category/${navEnc(categoryId)}"
     const val AGENT_RUNTIME = "agent_runtime"
@@ -67,6 +71,11 @@ object Routes {
     /** [T-android-provider-voice] Read-only shadow Voice Service detail. */
     const val SHADOW_VOICE_DETAIL = "voice_service/{instanceId}"
     const val MODEL_GROUPS = "model_groups"
+    /** [T-model-catalog-aggregate] Every channel's models merged by name, one
+     *  row per public model name — the list the provider page links into.
+     *  Same aliasing ModelCatalog already does for the gateway: same-name rows
+     *  collapse to one entry and no channel is named. */
+    const val MODEL_CATALOG = "model_catalog"
     const val MODEL_GROUP_DETAIL = "model_group/{groupId}"
     const val ADD_MODELS_TO_GROUP = "add_models_to_group/{groupId}"
     /** T185: picker that adds model *entries* to the agent-loop set. */
@@ -80,6 +89,13 @@ object Routes {
     const val AGENT_LOOP_MODELS = "agent_loop_models"
     const val MODEL_ENTRY_DETAIL = "model_entry/{instanceId}/{entryId}"
     const val ADD_CUSTOM_MODEL = "add_custom_model/{instanceId}"
+    /** [T-module-channel-in-provider-detail] A module channel opened from the
+     *  provider list. Same three tabs (accounts / models / tasks) the standalone
+     *  A2aSettingsActivity shows, but reached as a provider detail — the user's
+     *  mental model is "my providers", not "providers plus a separate channel
+     *  app". The activity still exists for the panel / login deep links. */
+    const val MODULE_CHANNEL_DETAIL = "module_channel/{channelId}"
+    fun moduleChannelDetail(channelId: String) = "module_channel/${navEnc(channelId)}"
     const val STORAGE = "storage"
     // [port-upstream-1.16] Settings > Network pages, one route each (upstream
     // Routes.NETWORK / NETWORK_TAILSCALE / NETWORK_PROXIES).

@@ -25,13 +25,13 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
@@ -335,9 +335,19 @@ fun BrowserSettingsSheet(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                stringResource(R.string.browser_settings_idle_timeout_desc) + " " +
-                    "(default ${BrowserTabPool.DEFAULT_IDLE_TIMEOUT_MINUTES}, range " +
-                    "${BrowserTabPool.MIN_IDLE_TIMEOUT_MINUTES}–${BrowserTabPool.MAX_IDLE_TIMEOUT_MINUTES}).",
+                stringResource(R.string.browser_settings_idle_timeout_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                // [T-browser-idle-meta-l10n] 原来把 "(default 15, range 1–240)" 硬拼在
+                // 中文说明后面，同一段话里混着两句英文；现在拆成独立资源。
+                stringResource(
+                    R.string.browser_settings_idle_timeout_meta,
+                    BrowserTabPool.DEFAULT_IDLE_TIMEOUT_MINUTES,
+                    BrowserTabPool.MIN_IDLE_TIMEOUT_MINUTES,
+                    BrowserTabPool.MAX_IDLE_TIMEOUT_MINUTES,
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -510,12 +520,12 @@ private const val VIEWPORT_MAX = 4096
 private const val VIEWPORT_UA_BREAKPOINT = 768
 
 private val viewportPresets = listOf(
-    Triple("Phone", 412, 915),
-    Triple("Phone Pro", 430, 932),
-    Triple("Tablet", 820, 1180),
-    Triple("Laptop", 1280, 800),
-    Triple("Desktop", 1440, 900),
-    Triple("Full HD", 1920, 1080),
+    Triple(R.string.browser_viewport_preset_phone, 412, 915),
+    Triple(R.string.browser_viewport_preset_phone_pro, 430, 932),
+    Triple(R.string.browser_viewport_preset_tablet, 820, 1180),
+    Triple(R.string.browser_viewport_preset_laptop, 1280, 800),
+    Triple(R.string.browser_viewport_preset_desktop, 1440, 900),
+    Triple(R.string.browser_viewport_preset_full_hd, 1920, 1080),
 )
 
 @Composable
@@ -535,7 +545,7 @@ private fun ViewportSection(
     onPreset: (Int, Int) -> Unit,
 ) {
     Text(
-        "Web Viewport",
+        stringResource(R.string.browser_viewport_section_title),
         style = MaterialTheme.typography.titleSmall,
         fontWeight = FontWeight.SemiBold,
     )
@@ -622,7 +632,7 @@ private fun ViewportSection(
         }
 
         // UA mismatch banner — same 768px breakpoint as iOS.
-        val warning = uaMismatchWarning(selectedProfile, widthText)
+        val warning = uaMismatchWarning(selectedProfile, widthText, stringResource(R.string.browser_viewport_ua_mismatch_mobile), stringResource(R.string.browser_viewport_ua_mismatch_desktop))
         if (warning != null) {
             Spacer(Modifier.height(8.dp))
             UaMismatchBanner(warning)
@@ -630,7 +640,7 @@ private fun ViewportSection(
 
         Spacer(Modifier.height(12.dp))
         Text(
-            "Quick Set",
+            stringResource(R.string.browser_viewport_quick_set),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -642,7 +652,7 @@ private fun ViewportSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            for ((label, w, h) in viewportPresets) {
+            for ((labelRes, w, h) in viewportPresets) {
                 val active = widthText.toIntOrNull() == w && heightText.toIntOrNull() == h
                 val bg = if (active) {
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
@@ -665,7 +675,7 @@ private fun ViewportSection(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
-                            label,
+                            stringResource(labelRes),
                             style = MaterialTheme.typography.bodySmall,
                             color = fg,
                             fontWeight = FontWeight.Medium,
@@ -686,28 +696,29 @@ private fun ViewportSection(
     val (resW, resH) = tabPool.resolvedViewportSize()
     Text(
         if (isCustomActive) {
-            "Using custom viewport $resW × $resH. Tap Default to revert to the UA default."
+            stringResource(R.string.browser_viewport_using_custom, resW, resH)
         } else {
-            "Using UA default $resW × $resH. Set a custom size to override."
+            stringResource(R.string.browser_viewport_using_default, resW, resH)
         },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
-private fun uaMismatchWarning(profile: UserAgentProfile, widthText: String): String? {
+private fun uaMismatchWarning(
+    profile: UserAgentProfile,
+    widthText: String,
+    mobileMessage: String,
+    desktopMessage: String,
+): String? {
     val width = widthText.toIntOrNull() ?: return null
     if (width <= 0) return null
     return when (profile) {
         UserAgentProfile.MOBILE_CHROME, UserAgentProfile.CUSTOM -> {
-            if (width >= VIEWPORT_UA_BREAKPOINT) {
-                "Viewport ≥${VIEWPORT_UA_BREAKPOINT}px while UA is Mobile — sites may serve a desktop layout that renders awkwardly. Consider switching UA to Desktop."
-            } else null
+            if (width >= VIEWPORT_UA_BREAKPOINT) mobileMessage else null
         }
         UserAgentProfile.DESKTOP_CHROME -> {
-            if (width < VIEWPORT_UA_BREAKPOINT) {
-                "Viewport <${VIEWPORT_UA_BREAKPOINT}px while UA is Desktop — sites may serve a mobile layout that renders awkwardly. Consider switching UA to Mobile."
-            } else null
+            if (width < VIEWPORT_UA_BREAKPOINT) desktopMessage else null
         }
     }
 }

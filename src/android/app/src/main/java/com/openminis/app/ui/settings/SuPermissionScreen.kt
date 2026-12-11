@@ -75,7 +75,6 @@ fun SuPermissionScreen(
             )
             SettingsRow(
                 title = stringResource(R.string.host_su_recheck_btn),
-                helpText = stringResource(R.string.host_su_recheck_sub),
                 onClick = {
                     HostSuManager.refresh()
                     probeText = null
@@ -162,6 +161,5 @@ fun SuPermissionScreen(
             )
         }
 
-        Spacer(Modifier.height(16.dp))
     }
 }

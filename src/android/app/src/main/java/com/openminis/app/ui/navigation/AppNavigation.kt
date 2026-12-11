@@ -374,7 +374,7 @@ fun AppNavigation(
         // the active Material colorScheme also keeps the first frame
         // correct on cold start.
         modifier = hostModifier
-            .background(MaterialTheme.colorScheme.background),
+            .background(androidx.compose.ui.graphics.Color.Transparent),
         // T342: Material 3 motion — shared-axis X transition.
         // Spec (m3.material.io/styles/motion/transitions):
         //   - enter uses EmphasizedDecelerate (cubic-bezier 0.05, 0.7, 0.1, 1.0)

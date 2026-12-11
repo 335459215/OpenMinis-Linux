@@ -40,7 +40,11 @@ fun EmptyStateHint(
     text: String,
     modifier: Modifier = Modifier,
     subText: String? = null,
-    iconSize: Dp = 64.dp,
+    // [T-empty-state-quieter] 64dp 图标 + 默认 bodyLarge 文案在 1080 宽的屏上
+    // 占掉整个页面中段：一个「还没有东西」的提示不该比真正的内容还重。
+    // 图标收到 40dp、文案降到 bodyMedium 并压到 90% 宽度，读起来仍是一句话，
+    // 但不再是一块牌子。要更大体积的调用点自己传 iconSize。
+    iconSize: Dp = 40.dp,
 ) {
     Box(
         modifier = modifier
@@ -55,11 +59,13 @@ fun EmptyStateHint(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(iconSize),
             )
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
             Text(
                 text = text,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
             if (subText != null) {
                 Spacer(Modifier.height(4.dp))

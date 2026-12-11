@@ -37,7 +37,7 @@ import com.openminis.app.data.db.DatabaseVersionGuard
 @Composable
 fun NewerDatabaseGuidanceScreen(onExit: () -> Unit) {
     MaterialTheme {
-        Surface(modifier = Modifier.fillMaxSize()) {
+        com.openminis.app.ui.glass.GlassSurface(modifier = Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

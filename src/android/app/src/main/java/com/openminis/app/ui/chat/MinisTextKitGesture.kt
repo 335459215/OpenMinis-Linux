@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import com.openminis.app.ui.glass.GlassRole
+import com.openminis.app.ui.glass.GlassSurface
 import androidx.compose.foundation.lazy.LazyListState
 
 /**
@@ -1011,10 +1013,7 @@ fun MinisSelectionToolbarHost(
             dismissOnClickOutside = false,
         ),
     ) {
-        // [T-android-text-toolbar-dark-visibility] Elevated container colour +
-        // border + stronger shadow so the bar pops out of the chat background
-        // in dark mode (bare `surface` was nearly invisible there).
-        val barColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        // Shared strong material and outline keep the popup legible in both themes.
         // [T-android-table-toolbar-overflow] Cap the bar to the screen width so
         // it can't spill past the edge. A table selection appends Copy Table /
         // Copy Table Image to an already-long row (Copy · Add to Input · Read
@@ -1027,13 +1026,12 @@ fun MinisSelectionToolbarHost(
         val maxBarWidth = with(density) {
             ctxForWidth.resources.displayMetrics.widthPixels.toFloat().toDp() - 16.dp
         }
-        Surface(
+        GlassSurface(
             // Cap the Surface width; the scrollable Row inside then clips to it.
             modifier = Modifier.widthIn(max = maxBarWidth),
             shape = RoundedCornerShape(10.dp),
-            color = barColor,
-            tonalElevation = 3.dp,
-            shadowElevation = 8.dp,
+            role = GlassRole.Strong,
+            overlay = true,
             border = androidx.compose.foundation.BorderStroke(
                 0.5.dp,
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
@@ -1048,7 +1046,6 @@ fun MinisSelectionToolbarHost(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
-                    .background(barColor)
                     .height(40.dp)
                     .horizontalScroll(toolbarScroll),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1310,11 +1307,10 @@ fun MinisSelectionToolbarHost(
                                 onDismissRequest = { childOpen = false },
                                 properties = PopupProperties(focusable = false),
                             ) {
-                                Surface(
+                                GlassSurface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    tonalElevation = 3.dp,
-                                    shadowElevation = 8.dp,
+                                    role = GlassRole.Strong,
+                                    overlay = true,
                                     border = BorderStroke(
                                         0.5.dp,
                                         MaterialTheme.colorScheme.outlineVariant
@@ -1411,11 +1407,10 @@ fun MinisSelectionToolbarHost(
                                 dismissOnClickOutside = true,
                             ),
                         ) {
-                            Surface(
+                            GlassSurface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tonalElevation = 3.dp,
-                                shadowElevation = 8.dp,
+                                role = GlassRole.Strong,
+                                overlay = true,
                                 border = androidx.compose.foundation.BorderStroke(
                                     0.5.dp,
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),

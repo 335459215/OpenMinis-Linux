@@ -426,7 +426,6 @@ fun UsageStatsScreen(
             }
         }
 
-        Spacer(Modifier.height(24.dp))
     }
 }
 
@@ -485,15 +484,13 @@ private fun UsageSummaryCard(grandTotal: GrandTotal, timeRange: UsageTimeRange) 
                 }
             }
         }
-        // The window is already selected by the chip row above, but a summary
-        // that says "Total" with no window is ambiguous once a user scrolls the
-        // chips out of view.
-        Spacer(Modifier.height(12.dp))
-        Text(
-            stringResource(R.string.usage_summary_window, usageRangeLabel(timeRange)),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-        )
+        // [T-usage-window-said-once] The window is named three times on this
+        // screen — the chip row at the top, this caption, and the chart header
+        // "Daily usage · last 7 days" — for one fact that does not change while
+        // the user reads the numbers. The caption is the one that goes: it sits
+        // between the totals and the chart, so removing it pulls the chart up
+        // by a line, and the chips plus the chart header still say which window
+        // the figures cover.
     }
 }
 

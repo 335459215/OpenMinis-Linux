@@ -120,7 +120,13 @@ class PRootSpawnTarget(
         // Registered with SandboxWorkload before any traffic flows — the whole
         // guest tree is owned from the first byte (background cgroup, process
         // cap, memory-pressure sweeps).
-        hooks?.onSpawned(process)
+        try {
+            hooks?.onSpawned(process)
+        } catch (error: Exception) {
+            runCatching { process.destroyForcibly() }
+            runCatching { hooks?.onTerminated(process, graceful = false) }
+            throw error
+        }
     }
 
     override fun onTerminated(graceful: Boolean) {

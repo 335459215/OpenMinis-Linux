@@ -232,7 +232,9 @@ internal suspend fun <T : Any> SessionListViewModel.groupSubModelText(
             // Same budget shape as title-gen: a reasoning model needs room
             // to finish thinking before it can emit the JSON, even with
             // thinking explicitly OFF (which is a no-op on some models).
-            val maxTokens = if (entry.model.supportsReasoning == true) 2048 else 256
+            // [T-model-capability-union] `!= false` so an unstated capability keeps
+            // the roomier budget; see the same change in ChatViewModelTitleExt.
+            val maxTokens = if (entry.model.supportsReasoning != false) 2048 else 256
             val response = provider.sendMessage(
                 messages = listOf(LLMMessage(role = LLMMessage.Role.USER, content = prompt)),
                 systemPrompt = systemPrompt,

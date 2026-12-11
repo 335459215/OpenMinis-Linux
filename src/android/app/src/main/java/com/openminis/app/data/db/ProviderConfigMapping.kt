@@ -56,6 +56,19 @@ object ProviderConfigMetaKeys {
      */
     const val DEFAULT_TRANSLATION_MODEL_ID = "default_translation_model_id"
     const val JSON_SYNC_HASH = "json_sync_hash"
+    /**
+     * [T-tombstone-persist] `removedInstanceIds`（用户主动删掉的内置实例）与
+     * `deletedModelIds`（用户长按删掉的模型）两组墓碑。
+     *
+     * 在此之前它们只活在 JSON 镜像里：Room 快照是主存储，`toSnapshot` 没写、
+     * `toProviderConfig` 也没读，于是任何一次从 DB 重建 config 都把墓碑清空。
+     * 冷启动序列是「seed 播种 → 用户删除 → 写墓碑 → 进程重启 → DB 重建 config
+     * 丢墓碑 → seed 看见墓碑没了 → 重新播种」，用户看到的是「删了又回来」。
+     *
+     * 值分别是 JSON 数组与 JSON 对象字符串，走 meta KV，不需要 Room 迁移。
+     */
+    const val REMOVED_INSTANCE_IDS = "removed_instance_ids"
+    const val DELETED_MODEL_IDS = "deleted_model_ids"
 }
 
 /**
@@ -234,6 +247,30 @@ fun ProviderConfig.toSnapshot(
     jsonSyncHash?.let {
         metaRows.add(ProviderConfigMetaEntity(ProviderConfigMetaKeys.JSON_SYNC_HASH, it))
     }
+    // [T-tombstone-persist] The two tombstone collections are the ONLY record of
+    // "the user deleted this on purpose", and the seed pass consults them on
+    // every cold start. Dropping them here would resurrect every built-in lane
+    // the user removed — the mirror alone is not enough, because the DB is the
+    // primary store and the mirror is only the degraded fallback.
+    if (removedInstanceIds.isNotEmpty()) {
+        metaRows.add(
+            ProviderConfigMetaEntity(
+                ProviderConfigMetaKeys.REMOVED_INSTANCE_IDS,
+                jsonForBlobs.encodeToString(ListSerializer(String.serializer()), removedInstanceIds),
+            ),
+        )
+    }
+    if (deletedModelIds.isNotEmpty()) {
+        metaRows.add(
+            ProviderConfigMetaEntity(
+                ProviderConfigMetaKeys.DELETED_MODEL_IDS,
+                jsonForBlobs.encodeToString(
+                    MapSerializer(String.serializer(), ListSerializer(String.serializer())),
+                    deletedModelIds,
+                ),
+            ),
+        )
+    }
 
     return ProviderConfigSnapshot(instanceRows, entryRows, groupRows, loopRows, metaRows)
 }
@@ -363,6 +400,22 @@ fun ProviderConfigSnapshot.toProviderConfig(jsonForBlobs: Json): ProviderConfig 
         // the field keeps its default (null) so the config still loads; the value
         // is not consulted anywhere (translation resolves TranslationPrefs), and
         // loading it made an abandoned DB row look like live state.
+        // [T-tombstone-persist] Decode the tombstones back. Values produced by
+        // [toSnapshot]; missing rows decode to the empty collections, which is
+        // the pre-fix behaviour for a device that never deleted anything.
+        removedInstanceIds = metaMap[ProviderConfigMetaKeys.REMOVED_INSTANCE_IDS]?.let {
+            runCatching {
+                jsonForBlobs.decodeFromString(ListSerializer(String.serializer()), it)
+            }.getOrDefault(emptyList())
+        }?.toMutableList() ?: mutableListOf(),
+        deletedModelIds = metaMap[ProviderConfigMetaKeys.DELETED_MODEL_IDS]?.let {
+            runCatching {
+                jsonForBlobs.decodeFromString(
+                    MapSerializer(String.serializer(), ListSerializer(String.serializer())),
+                    it,
+                )
+            }.getOrDefault(emptyMap())
+        }?.toMutableMap() ?: mutableMapOf(),
         agentLoopModelEntryIds = entryLoopIds,
         agentLoopGroupIds = groupLoopIds,
     )

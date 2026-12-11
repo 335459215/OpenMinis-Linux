@@ -193,3 +193,6 @@ __pycache__/
 
 # local analysis scratch (never commit)
 .tmp-issue/
+
+# Pinned native-runtime build cache
+/.native-build/

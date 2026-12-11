@@ -28,7 +28,7 @@ import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Troubleshoot
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,7 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import com.openminis.app.ui.glass.GlassModalBottomSheet as ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.Composable
@@ -212,7 +212,9 @@ internal fun DiagnosticsSection() {
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<NetworkDiagnostics.Report?>(null) }
     var copied by remember { mutableStateOf(false) }
-    SettingsSection(footer = stringResource(R.string.network_diagnostics_footer)) {
+    // [T-footer-behind-help] The footer is a paragraph about what the run
+    // checks; the row title already says "网络诊断". It rides on the row.
+    SettingsSection {
         SettingsRow(
             title = stringResource(if (running) R.string.network_diagnostics_running else R.string.network_diagnostics),
             icon = Icons.Outlined.Troubleshoot,
@@ -226,6 +228,7 @@ internal fun DiagnosticsSection() {
             }),
             trailing = if (running) ({ CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }) else null,
             showChevron = false,
+            helpText = stringResource(R.string.network_diagnostics_footer),
             showDivider = report != null,
         )
         report?.let { r ->

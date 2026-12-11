@@ -12,7 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
+import com.openminis.app.ui.components.MinisMenu as DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -147,7 +147,7 @@ internal fun StopButtonWithOptions(
     }
     if (confirmOpen) {
         val extraWork = hasExtraRunningWork(sessionId)
-        androidx.compose.material3.AlertDialog(
+        com.openminis.app.ui.glass.GlassAlertDialog(
             onDismissRequest = { confirmOpen = false },
             title = { Text(stringResource(R.string.stop_confirm_title)) },
             confirmButton = {

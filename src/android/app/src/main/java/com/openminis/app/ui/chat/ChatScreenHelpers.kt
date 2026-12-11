@@ -13,6 +13,13 @@ import androidx.window.core.layout.WindowSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.openminis.app.ui.theme.ChatColors
 
 /**
  * [P0-6] Whether the chat top bar has room for the three high-frequency
@@ -91,6 +98,12 @@ internal sealed class PendingNonTextSelection {
         override val modelDisplayName: String,
         override val modalityLabel: String,
     ) : PendingNonTextSelection()
+
+    data class PublicModel(
+        val publicModelId: String,
+        override val modelDisplayName: String,
+        override val modalityLabel: String,
+    ) : PendingNonTextSelection()
 }
 
 // ── Voice-correction capture from plain text edits ────────────────────────────
@@ -145,5 +158,25 @@ internal fun captureSelectionReplacement(
         context = context,
         before = replaced,
         after = inserted,
+    )
+}
+
+// [T-chat-top-fade-split] The 6dp top fade strip extracted from ChatScreen.kt
+// when the file crossed its line ceiling. Callers align it themselves so the
+// fade keeps tracking the Scaffold top edge.
+@Composable
+internal fun ChatTopFadeStrip(modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = listOf(
+                        ChatColors.background,
+                        ChatColors.background.copy(alpha = 0f),
+                    ),
+                )
+            ),
     )
 }

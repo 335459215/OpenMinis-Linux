@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import com.openminis.app.R
 import com.openminis.app.data.model.ProviderType
-import com.openminis.app.provider.BuiltinFreeLane
 import com.openminis.app.ui.theme.m3Icon
 
 /** Display order matching iOS. */
@@ -26,36 +25,12 @@ internal val providerDisplayOrder = listOf(
     ProviderType.xAI,
     ProviderType.kimiCode,
     ProviderType.openRouter,
-    // [G-P3] Native gateway — channel aggregator entry.
-    ProviderType.gateway,
+    // [T-gateway-is-not-a-channel] The gateway is NOT offered here. It is the
+    // protocol-conversion + routing layer every channel already goes through;
+    // it is not a channel a user adds. The enum case stays (saved instances and
+    // iOS packages must still decode), and its row copy in AddProviderScreen
+    // stays for exhaustive `when`, but nothing creates a new one from this list.
 )
-
-/**
- * Add-provider entry for the built-in OpenCode Zen free lane.
- *
- * This is a provider choice, so it belongs at the end of the protocol list
- * rather than in a section of its own — but it is offered only while the
- * instance is missing. A device that still has it (including one where the user
- * built their own Zen provider with a real key, which is never recognised as the
- * free lane) sees no row here and no row on the providers list.
- *
- * Row shape is inherited from [SettingsRow]: 56dp single line, 0.5dp hairline,
- * 14/12dp padding, no divider on the last row of the section. The icon is a
- * registered Filled/Outlined pair so it tracks the dynamic-colour icon mode.
- */
-@Composable
-internal fun FreeLanePresetRow(builtin: BuiltinFreeLane?, onPick: (BuiltinFreeLane) -> Unit) {
-    if (builtin == null) return
-    SettingsRow(
-        // Brand copy, not UI copy: the lane label is a proper noun, so it comes
-        // from the descriptor rather than a per-lane string resource.
-        title = builtin.label,
-        helpText = stringResource(R.string.free_lane_preset_subtitle),
-        icon = m3Icon(Icons.Filled.CloudDownload),
-        onClick = { onPick(builtin) },
-        showDivider = false,
-    )
-}
 
 /**
  * Icon and color per provider type, matching iOS SF Symbols.

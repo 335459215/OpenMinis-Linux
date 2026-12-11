@@ -24,12 +24,12 @@ internal fun ForceThinkingSection(
     instance: ProviderInstance,
     providerRepository: ProviderRepository,
 ) {
-    SettingsSection(
-        header = stringResource(R.string.provider_detail_force_thinking),
-        footer = stringResource(R.string.provider_detail_force_thinking_footer),
-    ) {
+    // [T-no-echo-header] The section header and the switch were the same
+    // string. One switch needs no title of its own above it.
+    SettingsSection {
         SettingsSwitchRow(
             title = stringResource(R.string.provider_detail_force_thinking),
+            helpText = stringResource(R.string.provider_detail_force_thinking_footer),
             checked = instance.forceThinkingEnabled,
             onCheckedChange = { on ->
                 providerRepository.updateInstance(instance.copy(forceThinkingEnabled = on))

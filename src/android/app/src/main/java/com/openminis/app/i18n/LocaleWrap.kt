@@ -40,10 +40,14 @@ object LocaleWrap {
      */
     fun wrap(base: Context): Context {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return base
-        val code = base
-            .getSharedPreferences(PREF_APPEARANCE, Context.MODE_PRIVATE)
-            .getString(KEY_LANGUAGE, "")
-            .orEmpty()
+        // [T-two-locales-only] Same guard as MainActivity.applySavedLanguage:
+        // a locale that no longer has a res directory would leave this method
+        // forcing a Configuration nobody can render.
+        val code = normalizeAppLanguage(
+            base
+                .getSharedPreferences(PREF_APPEARANCE, Context.MODE_PRIVATE)
+                .getString(KEY_LANGUAGE, ""),
+        )
         if (code.isEmpty()) return base
         val locale = parseLocale(code) ?: return base
         val config = Configuration(base.resources.configuration)

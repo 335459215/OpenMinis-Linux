@@ -24,11 +24,28 @@ import java.util.Locale
  * The unit-test regression net ([StreamTrace] + test resources) is the
  * enforcement layer; this recorder is the observation layer — "what did the
  * model actually stream last night" without re-running anything.
+ *
+ * [T-thinking-trace-three-layers] One session file now carries three kinds of
+ * line, and together they make "the model does not think" falsifiable in a
+ * single reproduction: `{"kind":"request"}` (what we ASKED for, see
+ * [recordRequest]), `{"kind":"raw_sse"}` (what the endpoint literally SENT,
+ * see [recordRawSse]) and the bare chunk lines from [record] (what OUR parser
+ * made of it). Without all three, "no reasoning chunk" cannot be attributed to
+ * the request, the endpoint or the decoder.
  */
 object StreamTraceRecorder {
     private const val TAG = "StreamTrace"
     private const val PREFS = "stream_trace"
     private const val PREFS_ENABLED = "enabled"
+
+    /**
+     * [T-thinking-raw-sse] Per-event cap for [recordRawSse]. A single delta can
+     * be large (a whole tool-call argument block arrives in one event); the
+     * trace exists to answer "which fields did the endpoint send", which the
+     * head of the event already answers, so the tail is clipped rather than
+     * letting one event bloat a whole session file.
+     */
+    private const val MAX_RAW_SSE_CHARS = 4000
 
     @Volatile
     var enabled: Boolean = false
@@ -64,15 +81,82 @@ object StreamTraceRecorder {
     fun record(chunk: LLMStreamChunk) {
         if (!enabled) return
         runCatching {
-            val f = file.get() ?: synchronized(this) {
-                file.get() ?: baseDir.let { dir ->
-                    dir?.mkdirs()
-                    File(dir, "trace_${dateFormat.get().format(Date())}.jsonl")
-                }.also { file.set(it) }
-            }
-            f.appendText(StreamTrace.encodeChunk(chunk).toString() + "\n")
+            currentFile().appendText(StreamTrace.encodeChunk(chunk).toString() + "\n")
         }.onFailure {
             AppLogger.error(TAG, "stream trace write failed: ${it.message}")
+        }
+    }
+
+    /**
+     * [T-thinking-request-trace] Record the OUTGOING request body once per
+     * request, as one `{"kind":"request", …}` line in the same session file.
+     *
+     * Why this exists: the chunk trace can prove what the model streamed but
+     * not what we ASKED for. "Thinking never shows up" has two very different
+     * causes — the request never carried a reasoning parameter, or it carried
+     * one the endpoint ignored — and without the outgoing body those are
+     * indistinguishable from the outside. Only the thinking-relevant keys are
+     * recorded (`thinking` / `reasoning` / `reasoning_effort` /
+     * `enable_thinking` / `include_reasoning`), so the trace stays small and
+     * never contains conversation content. The full key list is kept because
+     * "which of these did we even send" is itself the question.
+     */
+    fun recordRequest(body: org.json.JSONObject) {
+        if (!enabled) return
+        val relevant = listOf("thinking", "reasoning", "reasoning_effort", "enable_thinking", "include_reasoning")
+        val captured = org.json.JSONObject()
+        relevant.forEach { key -> if (body.has(key)) captured.put(key, body.get(key)) }
+        runCatching {
+            val line = org.json.JSONObject()
+                .put("kind", "request")
+                .put("keys", org.json.JSONArray(body.keys().asSequence().toList()))
+                .put("thinkingParams", captured)
+            currentFile().appendText(line.toString() + "\n")
+        }.onFailure {
+            AppLogger.error(TAG, "stream trace request write failed: ${it.message}")
+        }
+    }
+
+    /**
+     * [T-thinking-raw-sse] Record one RAW SSE event payload (already re-joined
+     * from its `data:` lines) when tracing is on.
+     *
+     * Why: [record] captures only the chunks OUR parser produced, so "no
+     * thinking chunk" cannot distinguish "the endpoint sent none" from "the
+     * endpoint sent reasoning in a field we do not read" (e.g. `delta.reasoning`
+     * instead of `delta.reasoning_content`). The raw event settles that in one
+     * request. Nothing is written when tracing is off.
+     */
+    fun recordRawSse(payload: String) {
+        if (!enabled) return
+        runCatching {
+            val clipped = if (payload.length <= MAX_RAW_SSE_CHARS) {
+                payload
+            } else {
+                payload.take(MAX_RAW_SSE_CHARS) + "…(clipped)"
+            }
+            val line = org.json.JSONObject()
+                .put("kind", "raw_sse")
+                .put("data", clipped)
+            currentFile().appendText(line.toString() + "\n")
+        }.onFailure {
+            AppLogger.error(TAG, "stream trace raw write failed: ${it.message}")
+        }
+    }
+
+    /**
+     * Resolve the session file, creating it on first use. Shared by every
+     * entry point so the request line, the raw events and the decoded chunks
+     * land in ONE file — a trace split across files could not be correlated.
+     * Throws when [baseDir] is unresolved; callers run inside `runCatching`.
+     */
+    private fun currentFile(): File {
+        file.get()?.let { return it }
+        synchronized(this) {
+            file.get()?.let { return it }
+            val dir = baseDir ?: throw IllegalStateException("trace dir not resolved")
+            dir.mkdirs()
+            return File(dir, "trace_${dateFormat.get().format(Date())}.jsonl").also { file.set(it) }
         }
     }
 

@@ -137,6 +137,8 @@ interface LLMProvider : ModelProvider {
         thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
         extraHeaders: Map<String, String> = emptyMap(),
     ): LLMResponse {
+        com.openminis.app.routing.routeModelSend(this, com.openminis.app.routing.ModelCall(messages, systemPrompt,
+            maxTokens, temperature, imageParts, tools, thinkingLevel, extraHeaders))?.let { return it }
         val level = clampThinkingLevel(thinkingLevel)
         val instanceId = SamplingIdentity.of(this)
         val wire = SamplingPolicy.wire(instanceId, model.id, temperature, level.isEnabled)
@@ -203,7 +205,9 @@ interface LLMProvider : ModelProvider {
         thinkingLevel: ThinkingLevel = ThinkingLevel.OFF,
         systemStablePrefixLen: Int = -1,
         extraHeaders: Map<String, String> = emptyMap(),
-    ): Flow<LLMStreamChunk> {
+    ): Flow<LLMStreamChunk> = com.openminis.app.routing.routeModelStream(this,
+        com.openminis.app.routing.ModelCall(messages, systemPrompt, maxTokens, temperature, imageParts, tools,
+            thinkingLevel, extraHeaders, systemStablePrefixLen)) {
         val level = clampThinkingLevel(thinkingLevel)
         val instanceId = SamplingIdentity.of(this)
         val first = SamplingPolicy.wire(instanceId, model.id, temperature, level.isEnabled)
@@ -223,7 +227,7 @@ interface LLMProvider : ModelProvider {
         // channelFlow: [ProviderKeyGate.withPermit] uses withContext(HeldKeys),
         // which is a different coroutine than the collector. Regular `flow { emit }`
         // forbids that (IllegalStateException: Flow invariant is violated).
-        return channelFlow {
+        channelFlow {
             var temp = first
             var stripped = false
             while (true) {

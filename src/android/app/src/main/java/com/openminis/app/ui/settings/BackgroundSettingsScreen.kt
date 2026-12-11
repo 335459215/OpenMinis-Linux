@@ -37,7 +37,7 @@ import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import com.openminis.app.ui.glass.GlassScaffold as Scaffold
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import com.openminis.app.ui.components.MinisCenterTopBar
@@ -197,6 +197,7 @@ fun BackgroundSettingsScreen(onBack: () -> Unit) {
                 iconColor = IosBlue,
                 title = stringResource(R.string.settings_task_notifications),
                 checked = taskNotificationsEnabled,
+                helpText = stringResource(R.string.settings_task_notifications_footer),
                 onCheckedChange = { wanted ->
                     backgroundRepo.setTaskNotificationsEnabled(wanted)
                     if (wanted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -206,17 +207,12 @@ fun BackgroundSettingsScreen(onBack: () -> Unit) {
                     }
                 },
             )
-            BgFooter(stringResource(R.string.settings_task_notifications_footer))
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                BgFooter(
-                    stringResource(
-                        if (notificationPermissionGranted) {
-                            R.string.settings_task_notifications_granted
-                        } else {
-                            R.string.settings_task_notifications_denied
-                        },
-                    ),
-                )
+            // [T-bg-footer-behind-help] The granted readout was a whole line
+            // saying what the switch already says. Only the denied case earns
+            // a line: without it the switch is on and nothing ever arrives,
+            // which is the one state a user cannot infer by looking.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notificationPermissionGranted) {
+                BgFooter(stringResource(R.string.settings_task_notifications_denied))
             }
             LaunchedEffect(taskNotificationsEnabled, notificationPermissionGranted) {
                 if (!askedNotificationPermission &&
@@ -252,6 +248,7 @@ fun BackgroundSettingsScreen(onBack: () -> Unit) {
                 // overlay actually renders (AgentForegroundService checks the
                 // grant independently and posts a permission nudge).
                 checked = backgroundOverlayEnabled,
+                helpText = stringResource(R.string.settings_bg_overlay_footer),
                 onCheckedChange = { wanted ->
                     if (wanted && !canDrawOverlays) {
                         try {
@@ -276,13 +273,13 @@ fun BackgroundSettingsScreen(onBack: () -> Unit) {
                     }
                 },
             )
-            BgFooter(
-                if (!canDrawOverlays && backgroundOverlayEnabled) {
-                    stringResource(R.string.settings_bg_overlay_permission_needed)
-                } else {
-                    stringResource(R.string.settings_bg_overlay_footer)
-                },
-            )
+            // [T-bg-footer-behind-help] Only the missing-grant case stays on the
+            // page: the switch is on and the overlay is not drawing, which no
+            // amount of looking at the page would explain. The plain
+            // "what this does" paragraph moved into the ? above.
+            if (!canDrawOverlays && backgroundOverlayEnabled) {
+                BgFooter(stringResource(R.string.settings_bg_overlay_permission_needed))
+            }
 
             // [T-android-dynamic-island] Live Updates / "dynamic island" toggle.
             // Only interactive when the device is capable (Android 16+ with the
@@ -291,31 +288,51 @@ fun BackgroundSettingsScreen(onBack: () -> Unit) {
             // AgentForegroundService.applyOverlayState. Disabled + explained on
             // devices/versions that don't support it.
             Spacer(Modifier.size(8.dp))
+            // [T-bg-footer-behind-help] The paragraph depends on which island
+            // flavour this ROM speaks. It goes behind the ? on every capable
+            // device, and stays printed only when the row is disabled — a grey
+            // switch with its reason hidden behind a ? reads as a broken
+            // control, not as an explanation the user can look up.
+            val islandNote = when {
+                // [T-android-hyperos-island] HyperOS speaks its own
+                // first-party island protocol — the AOSP OEM warning
+                // below is about promoted templates, which we never
+                // send there, so it must not scare HyperOS users.
+                com.openminis.app.service.HyperOsIsland.isHyperOsHost() && dynamicIslandCapable ->
+                    stringResource(R.string.settings_dynamic_island_hyperos_footer)
+                com.openminis.app.service.HyperOsIsland.isHyperOsHost() ->
+                    stringResource(R.string.settings_dynamic_island_hyperos_unsupported)
+                !com.openminis.app.service.DynamicIslandSupport.allowsLiveNotificationTemplates() ->
+                    stringResource(R.string.settings_dynamic_island_oem_footer)
+                !dynamicIslandCapable ->
+                    stringResource(R.string.settings_dynamic_island_unsupported)
+                else -> stringResource(R.string.settings_dynamic_island_footer)
+            }
             BgToggleRow(
                 icon = Icons.Outlined.Bolt,
                 iconColor = IosGreen,
                 title = stringResource(R.string.settings_dynamic_island),
                 checked = dynamicIslandEnabled && dynamicIslandCapable,
                 enabled = dynamicIslandCapable,
+                helpText = islandNote.takeIf { dynamicIslandCapable },
                 onCheckedChange = { backgroundRepo.setDynamicIslandEnabled(it) },
             )
-            BgFooter(
-                when {
-                    // [T-android-hyperos-island] HyperOS speaks its own
-                    // first-party island protocol — the AOSP OEM warning
-                    // below is about promoted templates, which we never
-                    // send there, so it must not scare HyperOS users.
-                    com.openminis.app.service.HyperOsIsland.isHyperOsHost() && dynamicIslandCapable ->
-                        stringResource(R.string.settings_dynamic_island_hyperos_footer)
-                    com.openminis.app.service.HyperOsIsland.isHyperOsHost() ->
-                        stringResource(R.string.settings_dynamic_island_hyperos_unsupported)
-                    !com.openminis.app.service.DynamicIslandSupport.allowsLiveNotificationTemplates() ->
-                        stringResource(R.string.settings_dynamic_island_oem_footer)
-                    !dynamicIslandCapable ->
-                        stringResource(R.string.settings_dynamic_island_unsupported)
-                    else -> stringResource(R.string.settings_dynamic_island_footer)
-                },
-            )
+            if (!dynamicIslandCapable) {
+                // [T-bg-footer-behind-help] A disabled switch needs one short
+                // reason on the page — but only one. The OEM paragraph above is
+                // about the case where the row IS available and promoting
+                // templates would hurt; printing 289 characters under a grey
+                // switch explains a hazard that cannot occur here.
+                BgFooter(
+                    stringResource(
+                        if (com.openminis.app.service.HyperOsIsland.isHyperOsHost()) {
+                            R.string.settings_dynamic_island_hyperos_unsupported
+                        } else {
+                            R.string.settings_dynamic_island_unsupported
+                        },
+                    ),
+                )
+            }
 
             Spacer(Modifier.size(16.dp))
             BgSectionTitle(stringResource(R.string.battery_opt_section_title))
@@ -333,8 +350,8 @@ fun BackgroundSettingsScreen(onBack: () -> Unit) {
                         PowerOptimizationManager.requestBatteryOptimizationExemption(activity)
                     }
                 },
+                helpText = stringResource(R.string.battery_opt_section_footer),
             )
-            BgFooter(stringResource(R.string.battery_opt_section_footer))
 
             if (needsOemGuidance) {
                 Spacer(Modifier.size(16.dp))
@@ -353,9 +370,7 @@ fun BackgroundSettingsScreen(onBack: () -> Unit) {
                             if (!ok) PowerOptimizationManager.openAppDetailsSettings(activity)
                         }
                     },
-                )
-                BgFooter(
-                    stringResource(R.string.rom_autostart_section_footer, vendor.displayName),
+                    helpText = stringResource(R.string.rom_autostart_section_footer, vendor.displayName),
                 )
             }
 
@@ -395,6 +410,12 @@ private fun BgToggleRow(
     // whole-row tap and the Switch are inert (used for the dynamic-island
     // toggle on devices that don't support Live Updates).
     enabled: Boolean = true,
+    // [T-bg-footer-behind-help] The paragraph that explains this switch, shown
+    // from a ? beside the title instead of printed under the card. Three
+    // switches each carrying two to four lines of prose turned this page into
+    // a wall: the switches a user came to flip end up separated by text they
+    // read once. Same words, zero height.
+    helpText: String? = null,
 ) {
     val rowAlpha = if (enabled) 1f else 0.4f
     Row(
@@ -428,6 +449,7 @@ private fun BgToggleRow(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = rowAlpha),
             modifier = Modifier.weight(1f),
         )
+        if (helpText != null) SettingsHelpButton(title = title, helpText = helpText)
         SettingsSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
@@ -444,6 +466,10 @@ private fun BgRow(
     title: String,
     subtitle: String?,
     onClick: () -> Unit,
+    // [T-bg-footer-behind-help] Same rule as BgToggleRow: the paragraph that
+    // explains what happens after the tap belongs behind a ?, not under the
+    // card where it separates this row from the next.
+    helpText: String? = null,
 ) {
     Row(
         modifier = Modifier
@@ -469,13 +495,16 @@ private fun BgRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.padding(end = 6.dp)) {
-            Text(
-                text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+        Column(modifier = Modifier.padding(end = 6.dp).weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (helpText != null) SettingsHelpButton(title = title, helpText = helpText)
+            }
             if (!subtitle.isNullOrEmpty()) {
                 Text(
                     text = subtitle,

@@ -294,7 +294,12 @@ internal suspend fun ChatViewModel.persistAssistantTurn(
             ",\"thinkingLevelRequested\":${escapeJson(t.requested)}" +
                 (t.effective?.let { e -> ",\"thinkingLevelEffective\":${escapeJson(e)}" } ?: "")
         } ?: ""
-        """{"inputTokens":${it.inputTokens},"outputTokens":${it.outputTokens},"cacheCreationTokens":${it.cacheCreationInputTokens ?: 0},"cacheReadTokens":${it.cacheReadInputTokens ?: 0},"latestContextTokens":${it.latestContextTokens}$durSuffix$thinkingSuffix}"""
+        // [T-thinking-tokens-only] Written only when the provider actually billed
+        // reasoning tokens: absent key keeps old rows byte-identical, and 0 would
+        // be indistinguishable from "this provider has no such counter".
+        val reasoningSuffix = it.reasoningTokens?.takeIf { r -> r > 0 }
+            ?.let { r -> ",\"reasoningTokens\":$r" } ?: ""
+        """{"inputTokens":${it.inputTokens},"outputTokens":${it.outputTokens},"cacheCreationTokens":${it.cacheCreationInputTokens ?: 0},"cacheReadTokens":${it.cacheReadInputTokens ?: 0},"latestContextTokens":${it.latestContextTokens}$durSuffix$thinkingSuffix$reasoningSuffix}"""
     }
     val entity = chatRepository.appendMessage(
         realSessionId.ifEmpty { sessionId }, "assistant", partsJson, tokenJson,

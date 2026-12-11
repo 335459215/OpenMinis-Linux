@@ -17,7 +17,6 @@ import com.openminis.app.data.model.ModelGroup
 import com.openminis.app.data.model.ProviderConfig
 import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
-import com.openminis.app.provider.BuiltinFreeLane
 import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.model.VoiceProviderTemplate
 import com.openminis.app.data.model.hasVoiceModality
@@ -170,7 +169,10 @@ class ProviderRepository(
             // heal corrupted modality). Mirrors iOS ProviderConfigStore.init.
             try {
                 ensureVoiceTemplateModels()
-                configStore.seedBuiltInFreeLanes()
+                // [T-free-lanes-removed] 免费通道整体拔除后不再播种；这条
+                // boot 路径只剩清退：把 Zen/Kilo 等已停产 lane 的残留行、
+                // 模型与凭据从旧安装里移除（见 BuiltinLaneRetirement）。
+                configStore.purgeRetiredBuiltInLanes()
             } catch (e: Exception) {
                 android.util.Log.w("ProviderRepo", "[BuiltIn] provider reconciliation failed: ${e.message}")
             }
@@ -322,14 +324,6 @@ class ProviderRepository(
     /** Voice-template seed reconciliation; implementation in [ProviderConfigStore]. */
     fun ensureVoiceTemplateModels() = configStore.ensureVoiceTemplateModels()
 
-    /**
-     * Recovery channel for the built-in free lane: clears the user's deletion
-     * tombstone, re-seeds the instance under its original id, and drops the
-     * model-level tombstones recorded against it. Returns true when the config
-     * changed, which is the caller's cue to refresh the catalogue.
-     */
-    internal fun restoreBuiltInFreeLane(builtin: BuiltinFreeLane): Boolean =
-        configStore.restoreBuiltInFreeLane(builtin)
 
     fun updateInstance(instance: ProviderInstance): Unit = synchronized(configLock) {
         if (!ensureConfigLoaded()) return
@@ -393,9 +387,12 @@ class ProviderRepository(
             if (config.defaultPrimaryGroupId in emptyGroupIds) config.defaultPrimaryGroupId = null
             if (config.defaultSubGroupId in emptyGroupIds) config.defaultSubGroupId = null
         }
-        // Clears this id's model tombstones and records the instance-level one,
-        // so a deliberate removal is not undone by the next launch's seed pass.
-        FreeLaneBootstrap.forgetInstance(config, instanceId)
+        // Records the instance-level tombstone. [T-free-lanes-removed] the old
+        // The removed helper also cleared model-level tombstones
+        // for the free lanes only; with the lanes gone this is a plain record
+        // (the boot purge recognises retired ids by RETIRED_IDS, not by asking
+        // whoever deleted them).
+        com.openminis.app.data.model.InstanceRemoval.record(config, instanceId)
         saveConfig(config)
         deleteApiKey(instanceId)
         // [T-remove-instance-cleanup] deleteApiKey only removes apikey_<id>.

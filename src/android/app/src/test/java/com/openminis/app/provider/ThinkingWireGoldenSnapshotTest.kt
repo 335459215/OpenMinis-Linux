@@ -99,6 +99,35 @@ import org.junit.Test
  * so injection is never reached with XHIGH for those ids in production. These rows pin
  * this layer in isolation; the ceiling is covered by the named suite. Do not "fix" the
  * snapshot by clamping here — that would put the ceiling in two places and let them drift.
+ *
+ * BASELINE MOVED A THIRD TIME, DELIBERATELY — [T-thinking-vendor-shape-scope].
+ * 28 rows changed, all four groups for the same reason: EVERY row in this file runs
+ * against a MockWebServer URL, i.e. a third-party relay. A vendor-PRIVATE wire shape
+ * (`thinking:{…}`, `enable_thinking` + `thinking_budget`) is only meaningful on the
+ * host that owns it; a relay is OpenAI-compatible, silently ignores unknown keys, and
+ * the request then runs at whatever the relay defaults to. Field evidence: a relayed
+ * `deepseek-v4.1-flash` at HIGH went out with BOTH `thinking:{type:enabled}` and
+ * `reasoning_effort:"high"`, and the stream returned ~180 text chunks and ZERO
+ * reasoning chunks — two contracts, honoured as neither.
+ *
+ *   • every `qwen` row and `qwen-tiny-max` row — the DashScope dual-send became
+ *     `{reasoning_effort:<tier>}`. The dual-send itself is still asserted where it
+ *     belongs, on a dashscope-shaped base, by
+ *     ThinkingRulesRegressionTest `qwen thinking_budget stays strictly below max_tokens`.
+ *
+ *   • every `deepseek-v4` row — the vendor toggle and tier-sibling shape became the
+ *     portable field alone; OFF (which used to send `thinking:{type:"disabled"}`) now
+ *     sends nothing, because the declared set [high,max] has no off tier and inventing
+ *     one is worse than omitting. LOW/MEDIUM were `{thinking:{type:"enabled"}}`, now
+ *     `{}` for the same no-legal-tier reason.
+ *
+ *   • the `qwen-on-unified` rows — same fallback; OFF now carries the endpoint's own off
+ *     tier (`minimal`) exactly like its neighbours on that surface (`seed/OFF`,
+ *     `deepseek-v4-unified/OFF` already did), so the endpoint is treated consistently.
+ *
+ * The rows that must NOT move are the real vendor hosts and the portable shapes, and
+ * they did not: `openrouter`, `gpt5-on-dashscope`, `mistral`, `venice-deepseek`,
+ * `glm-*`, `mimo*`, `seed`, `generic-unknown`.
  */
 class ThinkingWireGoldenSnapshotTest {
 
@@ -271,26 +300,26 @@ openrouter/XHIGH -> {reasoning:{effort:"high"}}
 openrouter/MAX -> {reasoning:{effort:"high"}}
 openrouter/ULTRA -> {reasoning:{effort:"high"}}
 qwen/OFF -> {}
-qwen/LOW -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:896},thinking_budget:896}
-qwen/MEDIUM -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:1792},thinking_budget:1792}
-qwen/HIGH -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:3584},thinking_budget:3584}
-qwen/XHIGH -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:6272},thinking_budget:6272}
-qwen/MAX -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:6272},thinking_budget:6272}
-qwen/ULTRA -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:6272},thinking_budget:6272}
+qwen/LOW -> {reasoning_effort:"low"}
+qwen/MEDIUM -> {reasoning_effort:"medium"}
+qwen/HIGH -> {reasoning_effort:"high"}
+qwen/XHIGH -> {reasoning_effort:"xhigh"}
+qwen/MAX -> {reasoning_effort:"xhigh"}
+qwen/ULTRA -> {reasoning_effort:"xhigh"}
 qwen-tiny-max/OFF -> {}
-qwen-tiny-max/LOW -> {enable_thinking:true,extra_body:{enable_thinking:true}}
-qwen-tiny-max/MEDIUM -> {enable_thinking:true,extra_body:{enable_thinking:true}}
-qwen-tiny-max/HIGH -> {enable_thinking:true,extra_body:{enable_thinking:true}}
-qwen-tiny-max/XHIGH -> {enable_thinking:true,extra_body:{enable_thinking:true}}
-qwen-tiny-max/MAX -> {enable_thinking:true,extra_body:{enable_thinking:true}}
-qwen-tiny-max/ULTRA -> {enable_thinking:true,extra_body:{enable_thinking:true}}
-deepseek-v4/OFF -> {thinking:{type:"disabled"}}
-deepseek-v4/LOW -> {thinking:{type:"enabled"}}
-deepseek-v4/MEDIUM -> {thinking:{type:"enabled"}}
-deepseek-v4/HIGH -> {reasoning_effort:"high",thinking:{type:"enabled"}}
-deepseek-v4/XHIGH -> {reasoning_effort:"high",thinking:{type:"enabled"}}
-deepseek-v4/MAX -> {reasoning_effort:"max",thinking:{type:"enabled"}}
-deepseek-v4/ULTRA -> {reasoning_effort:"max",thinking:{type:"enabled"}}
+qwen-tiny-max/LOW -> {reasoning_effort:"low"}
+qwen-tiny-max/MEDIUM -> {reasoning_effort:"medium"}
+qwen-tiny-max/HIGH -> {reasoning_effort:"high"}
+qwen-tiny-max/XHIGH -> {reasoning_effort:"xhigh"}
+qwen-tiny-max/MAX -> {reasoning_effort:"xhigh"}
+qwen-tiny-max/ULTRA -> {reasoning_effort:"xhigh"}
+deepseek-v4/OFF -> {}
+deepseek-v4/LOW -> {}
+deepseek-v4/MEDIUM -> {}
+deepseek-v4/HIGH -> {reasoning_effort:"high"}
+deepseek-v4/XHIGH -> {reasoning_effort:"high"}
+deepseek-v4/MAX -> {reasoning_effort:"max"}
+deepseek-v4/ULTRA -> {reasoning_effort:"max"}
 deepseek-v4-unified/OFF -> {reasoning_effort:"minimal"}
 deepseek-v4-unified/LOW -> {}
 deepseek-v4-unified/MEDIUM -> {}
@@ -361,13 +390,13 @@ venice-deepseek/HIGH -> {reasoning_effort:"high"}
 venice-deepseek/XHIGH -> {reasoning_effort:"high"}
 venice-deepseek/MAX -> {reasoning_effort:"max"}
 venice-deepseek/ULTRA -> {reasoning_effort:"max"}
-qwen-on-unified/OFF -> {}
-qwen-on-unified/LOW -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:512},thinking_budget:512}
-qwen-on-unified/MEDIUM -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:768},thinking_budget:768}
-qwen-on-unified/HIGH -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:1536},thinking_budget:1536}
-qwen-on-unified/XHIGH -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:2688},thinking_budget:2688}
-qwen-on-unified/MAX -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:2688},thinking_budget:2688}
-qwen-on-unified/ULTRA -> {enable_thinking:true,extra_body:{enable_thinking:true,thinking_budget:2688},thinking_budget:2688}
+qwen-on-unified/OFF -> {reasoning_effort:"minimal"}
+qwen-on-unified/LOW -> {reasoning_effort:"low"}
+qwen-on-unified/MEDIUM -> {reasoning_effort:"medium"}
+qwen-on-unified/HIGH -> {reasoning_effort:"high"}
+qwen-on-unified/XHIGH -> {reasoning_effort:"xhigh"}
+qwen-on-unified/MAX -> {reasoning_effort:"xhigh"}
+qwen-on-unified/ULTRA -> {reasoning_effort:"xhigh"}
 gpt5-on-dashscope/OFF -> {}
 gpt5-on-dashscope/LOW -> {reasoning_effort:"low"}
 gpt5-on-dashscope/MEDIUM -> {reasoning_effort:"medium"}
@@ -396,6 +425,6 @@ deepseek-v4-on-openrouter/HIGH -> {reasoning:{effort:"high"}}
 deepseek-v4-on-openrouter/XHIGH -> {reasoning:{effort:"xhigh"}}
 deepseek-v4-on-openrouter/MAX -> {reasoning:{effort:"max"}}
 deepseek-v4-on-openrouter/ULTRA -> {reasoning:{effort:"max"}}
-""".trimIndent()
+            """.trimIndent()
     }
 }

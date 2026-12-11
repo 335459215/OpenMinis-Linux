@@ -39,10 +39,8 @@ fun SettingsSection(
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         )
-        Surface(
+        com.openminis.app.ui.glass.GlassSurface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(content = content)

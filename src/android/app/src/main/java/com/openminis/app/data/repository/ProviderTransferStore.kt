@@ -37,9 +37,8 @@ internal class ProviderTransferStore(
 
     /**
      * Build the `{"version":1,"providers":[…]}` document for every stored
-     * provider instance EXCEPT the built-in free lanes, in the user's list
-     * order. The built-ins are re-seeded by this very build on a fresh
-     * install — exporting them would collide with their stable identities
+     * provider instance EXCEPT the rows this build seeds itself, in the user's
+     * list order. Exporting a seeded row would collide with its stable identity
      * on re-import and produce "(imported)" duplicates of the same endpoint.
      * [includeApiKeys] = false (the dialog default) writes NO credential
      * material at all; true embeds each instance's API key in PLAIN TEXT —
@@ -51,7 +50,9 @@ internal class ProviderTransferStore(
     fun exportProvidersJSON(includeApiKeys: Boolean): String? {
         if (!repo.ensureConfigLoaded()) return null
         val providers = repo.instances
-            .filter { !com.openminis.app.provider.BuiltinFreeLanes.isBuiltinFreeInstanceId(it.id) }
+            // [T-free-lanes-removed] builtin rows are boot-managed (resident or
+            // retired), never something to re-import from a backup.
+            .filter { !it.id.startsWith("builtin-") }
             .map { instance ->
                 ProviderTransferCodec.toTransferable(
                     instance = instance,

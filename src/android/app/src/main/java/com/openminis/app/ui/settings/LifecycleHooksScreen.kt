@@ -3,7 +3,7 @@ package com.openminis.app.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import com.openminis.app.ui.glass.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,13 +45,15 @@ fun LifecycleHooksScreen(onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
 
     SettingsScaffold(title = stringResource(R.string.lifecycle_hooks_title), onBack = onBack) {
-        SettingsSection(
-            header = stringResource(R.string.lifecycle_hooks_section_master),
-            footer = stringResource(R.string.lifecycle_hooks_master_footer),
-        ) {
+        // [T-no-echo-header] Both of these are one-row sections whose header
+        // named the row ("总开关" above "启用生命周期钩子", "启动钩子" above the
+        // boot switch). The footer is what a reader cannot guess — that the
+        // switch is a trust grant over a script the agent can write — so it
+        // rides the row's ?.
+        SettingsSection {
             SettingsSwitchRow(
                 title = stringResource(R.string.lifecycle_hooks_enable),
-                helpText = stringResource(R.string.lifecycle_hooks_enable_sub),
+                helpText = stringResource(R.string.lifecycle_hooks_master_footer),
                 checked = enabled,
                 onCheckedChange = { on ->
                     enabled = on
@@ -64,13 +66,15 @@ fun LifecycleHooksScreen(onBack: () -> Unit) {
         // [GH#511] Sandbox boot hook, deliberately its own switch: it runs on
         // EVERY process start, not on a chat lifecycle event. A shell-capable
         // agent can write this path, so enabling it is an explicit trust grant.
-        SettingsSection(
-            header = stringResource(R.string.boot_hook_section),
-            footer = stringResource(R.string.boot_hook_footer),
-        ) {
+        SettingsSection {
             SettingsSwitchRow(
                 title = stringResource(R.string.boot_hook_enable),
-                helpText = stringResource(R.string.boot_hook_enable_sub),
+                // [T-boot-hook-title-fits] The absolute path used to be part of
+                // the title, which wrapped the row onto two lines and pushed the
+                // ? into the gap between them. The path is still the subject of
+                // the paragraph, so it opens the help instead of disappearing.
+                helpText = stringResource(R.string.boot_hook_path_note) + "\n\n" +
+                    stringResource(R.string.boot_hook_footer),
                 checked = bootHookEnabled,
                 onCheckedChange = { on ->
                     bootHookEnabled = on
