@@ -1,6 +1,7 @@
 package com.openminis.app.agent
 
 import com.openminis.app.data.model.AgentContentPart
+import com.openminis.app.ui.chat.RoundCompactPolicy
 import junit.framework.TestCase
 import org.json.JSONObject
 

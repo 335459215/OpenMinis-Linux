@@ -46,7 +46,7 @@ class AutoCompactRoundLimitTest {
     @Test
     fun `policy reserve stays inside every legal limit`() {
         for (limit in listOf(20, 21, 50, 100, 240, 999, 1_000)) {
-            val policy = com.openminis.app.agent.RoundCompactPolicy(enabled = true, roundLimit = limit)
+            val policy = com.openminis.app.ui.chat.RoundCompactPolicy(enabled = true, roundLimit = limit)
             assertTrue("softLine must be positive at $limit", policy.softLine > 0)
             assertTrue("hardLine must be below the limit at $limit", policy.hardLine <= limit)
             assertTrue("softLine must be at or below hardLine at $limit", policy.softLine <= policy.hardLine)
@@ -57,12 +57,12 @@ class AutoCompactRoundLimitTest {
     /** A disabled policy never compacts and never stops the loop. */
     @Test
     fun `disabled policy always proceeds`() {
-        val policy = com.openminis.app.agent.RoundCompactPolicy(enabled = false, roundLimit = 100)
-        var state = com.openminis.app.agent.RoundCompactPolicy.State()
+        val policy = com.openminis.app.ui.chat.RoundCompactPolicy(enabled = false, roundLimit = 100)
+        var state = com.openminis.app.ui.chat.RoundCompactPolicy.State()
         repeat(500) { state = policy.requestDispatched(state) }
-        val boundary = com.openminis.app.agent.RoundCompactPolicy.Boundary(toolCycleComplete = true)
+        val boundary = com.openminis.app.ui.chat.RoundCompactPolicy.Boundary(toolCycleComplete = true)
         assertEquals(
-            com.openminis.app.agent.RoundCompactPolicy.Decision.PROCEED,
+            com.openminis.app.ui.chat.RoundCompactPolicy.Decision.PROCEED,
             policy.decide(state, boundary),
         )
     }

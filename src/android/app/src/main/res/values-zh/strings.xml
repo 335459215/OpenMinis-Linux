@@ -516,7 +516,7 @@
     <string name="settings_auto_new_session_times">%1$d 次</string>
     <string name="settings_round_compact_enabled">按主要轮次压缩</string>
     <string name="settings_round_compact_enabled_subtitle">独立于按 token 阈值触发的压缩开关。轮数上限为 100 时，约从第 80 轮起优先选择已完成阶段的边界，并在第 90 轮前预留交接空间。压缩失败会保留现有历史，但摘要可能遗漏细节，不保证无损。</string>
-    <string name="settings_round_compact_limit">主要轮次轮数上限</string>
+    <string name="settings_round_compact_limit">每个主要轮次的轮数上限</string>
     <string name="settings_round_compact_limit_subtitle">每个主要轮次（一次用户请求）的智能体轮数上限，可设为 20 至 1000；默认 100。全局安全上限仍然有效。</string>
     <string name="settings_round_compact_safety_subtitle">现有的全局智能体轮数安全上限仍然有效。</string>
     <string name="settings_round_compact_history_subtitle">压缩失败时会保留现有历史；摘要仍可能遗漏细节，因此不保证绝对无损。</string>
