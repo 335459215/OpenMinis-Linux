@@ -1475,9 +1475,10 @@
     <string name="add_provider_your_key_is_stored_securely_in_encrypted">Your key is stored securely in encrypted storage and never leaves the device.</string>
     <string name="add_provider_endpoint">Endpoint</string>
     <string name="add_provider_endpoint_anthropic_hint">Use the official Anthropic endpoint as-is. For third-party Anthropic-compatible services (e.g. Mimo), the base URL may need a path suffix such as \"/anthropic\" — check your provider\'s docs. The URL is used verbatim with \"/v1/messages\" appended.</string>
-    <string name="add_provider_endpoint_gemini_hint">Leave empty to use the default Google endpoint. Enter the full base URL including version path.</string>
-    <string name="add_provider_endpoint_default_v1_hint">Leave empty to use the default endpoint. \"/v1\" is appended automatically — enter the base host only.</string>
-    <string name="add_provider_endpoint_verbatim_hint">The URL is used verbatim. Include the full path up to (but not including) the endpoint.</string>    <string name="add_provider_custom_api_base_optional">Custom API Base (Optional)</string>
+    <string name="add_provider_endpoint_gemini_hint">Pre-filled with the default Google endpoint, ready to use. Enter the full base URL including version path.</string>
+    <string name="add_provider_endpoint_default_v1_hint">Pre-filled with the default endpoint, ready to use. \"/v1\" is appended automatically — enter the base host only.</string>
+    <string name="add_provider_endpoint_verbatim_hint">Pre-filled with the default endpoint, ready to use. The URL is used verbatim; include the full path up to (but not including) the endpoint.</string>
+    <string name="add_provider_custom_api_base_optional">Custom API Base (Optional)</string>
     <!-- [T-add-provider-three-groups] 自定义中转 has no vendor to inherit a
          default endpoint from, so its endpoint field is required and cannot
          reuse the "leave empty to use the default" copy above. -->
@@ -3184,12 +3185,12 @@
     <string name="export_body_truncated">… (body too long, truncated; the full content stays in the session on this device)</string>
     <string name="export_md_model">Model</string>
     <string name="export_md_exported_at">Exported at</string>
-    <!-- Add-provider vendor presets ([T-android-vendor-presets]): one-tap
-         prefill of mainstream vendors' documented OpenAI-compatible endpoints. -->
-    <string name="add_provider_vendor_presets">Vendor presets</string>
-    <string name="add_provider_vendor_presets_pick_hint">Tap a vendor to prefill its endpoint and name.</string>
-    <!-- [T-vendor-presets-collapsed] Collapsed header shows the count. -->
-    <string name="add_provider_vendor_presets_count">%1$d vendors</string>
+    <!-- [T-add-provider-custom-params] The three per-device knobs from the provider
+         detail page, offered during the add flow for relay endpoints. -->
+    <string name="add_provider_custom_params">Custom parameters</string>
+    <string name="add_provider_custom_params_optional">Optional</string>
+    <string name="add_provider_custom_params_set">%1$d set</string>
+    <string name="add_provider_custom_params_footer">All three are optional and only matter when the endpoint points at a relay or a self-hosted server. Request headers and the response idle timeout stay on this device, so set them again on the provider\'s detail page after switching devices.</string>
     <string name="add_provider_vendor_preset_deepseek">DeepSeek</string>
     <string name="add_provider_vendor_preset_zhipu">Zhipu GLM</string>
     <string name="add_provider_vendor_preset_kimi">Kimi (Moonshot)</string>

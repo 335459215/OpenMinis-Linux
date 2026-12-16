@@ -4,7 +4,7 @@
     <string name="native_account_add">添加账号</string>
     <string name="native_account_available">可用</string>
     <string name="native_account_name">账号名称</string>
-    <string name="native_account_needs_login">需要重新登录</string>
+    <string name="native_account_needs_login">需重新登录</string>
     <string name="native_account_unavailable">未就绪</string>
     <string name="native_accounts">账号</string>
     <string name="native_action_checkin">签到</string>

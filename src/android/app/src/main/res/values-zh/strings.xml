@@ -1317,9 +1317,9 @@
     <string name="add_provider_your_key_is_stored_securely_in_encrypted">你的密钥保存在加密存储中,不会离开设备。</string>
     <string name="add_provider_endpoint">端点</string>
     <string name="add_provider_endpoint_anthropic_hint">官方 Anthropic 端点可直接使用。若是第三方的 Anthropic 兼容服务（例如 Mimo），基础 URL 可能需要加上“/anthropic”之类的路径后缀，请查阅该服务商的文档。该 URL 会原样使用，并在末尾追加“/v1/messages”。</string>
-    <string name="add_provider_endpoint_gemini_hint">留空使用 Google 默认端点。填写完整的基础 URL（含版本路径）。</string>
-    <string name="add_provider_endpoint_default_v1_hint">留空使用默认端点。\"/v1\" 会自动追加——只需填写主机地址。</string>
-    <string name="add_provider_endpoint_verbatim_hint">URL 按原样使用。请填写到端点为止（不含端点）的完整路径。</string>
+    <string name="add_provider_endpoint_gemini_hint">已填入 Google 默认端点，可直接使用。填写完整的基础 URL（含版本路径）。</string>
+    <string name="add_provider_endpoint_default_v1_hint">已填入默认端点，可直接使用。\"/v1\" 会自动追加——只需填写主机地址。</string>
+    <string name="add_provider_endpoint_verbatim_hint">已填入默认端点，可直接使用。URL 按原样使用，请填写到端点为止（不含端点）的完整路径。</string>
     <string name="add_provider_custom_api_base_optional">自定义 API 地址（可选）</string>
     <!-- [T-add-provider-three-groups] 自定义中转没有可继承的厂商默认端点，
          所以它的端点字段是必填，不能复用上面「留空使用默认端点」那句。 -->
@@ -2893,12 +2893,12 @@
     <string name="git_panel_branch_name_hint">分支名</string>
     <string name="git_panel_diff_truncated">Diff 已在 200,000 字符处截断——完整内容以仓库文件为准。</string>
     <string name="sessionlist_export_markdown">Markdown</string>
-    <!-- 添加服务商页的厂商预设（[T-android-vendor-presets]）：一键预填主流厂商
-         公开文档的 OpenAI 兼容接入地址。 -->
-    <string name="add_provider_vendor_presets">厂商预设</string>
-    <string name="add_provider_vendor_presets_pick_hint">点按厂商可自动填入接口地址与名称。</string>
-    <!-- [T-vendor-presets-collapsed] 折叠标题上显示数量。 -->
-    <string name="add_provider_vendor_presets_count">%1$d 个厂商</string>
+    <!-- 添加服务商页的「自定义参数」（[T-add-provider-custom-params]）：把服务商详情页
+         的三项设备级设置提前到添加流程里，地址指向中转或自建服务时一次配好。 -->
+    <string name="add_provider_custom_params">自定义参数</string>
+    <string name="add_provider_custom_params_optional">可选</string>
+    <string name="add_provider_custom_params_set">已填 %1$d 项</string>
+    <string name="add_provider_custom_params_footer">这三项都是可选的，地址指向中转或自建服务时才用得上。请求头与响应空闲超时只保存在本机，换设备后需要在服务商详情页重新填写。</string>
     <string name="add_provider_vendor_preset_deepseek">DeepSeek</string>
     <string name="add_provider_vendor_preset_zhipu">智谱 GLM</string>
     <string name="add_provider_vendor_preset_kimi">Kimi（Moonshot）</string>

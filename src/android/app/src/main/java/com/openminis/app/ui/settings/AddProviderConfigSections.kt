@@ -44,6 +44,8 @@ import com.openminis.app.data.model.ProviderCredential
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.model.ProviderType
 import com.openminis.app.data.repository.ProviderRepository
+import com.openminis.app.provider.ProviderHeaderStore
+import com.openminis.app.provider.ResponseIdleTimeoutSetting
 import com.openminis.app.ui.components.MinisButton
 import com.openminis.app.ui.components.RowLabel
 import com.openminis.app.ui.components.SectionTextField
@@ -91,8 +93,12 @@ internal fun ColumnScope.ApiKeyConfigSection(
     isVoiceTemplate: Boolean = false,
     onSaved: () -> Unit,
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var showApiKeyPlaintext by remember { mutableStateOf(false) }
+    // [T-add-provider-custom-params] Collapsed by default and empty by default —
+    // "paste key, save" must stay the shape of the common case.
+    var customParams by remember { mutableStateOf(AddProviderCustomParams()) }
     // [OpenMinis#306] Non-null when addInstance refused (config not loaded);
     // surfaced instead of silently navigating away.
     var saveError by remember { mutableStateOf<String?>(null) }
@@ -150,12 +156,15 @@ internal fun ColumnScope.ApiKeyConfigSection(
         // openAI defaults here produced "配置 OpenAI"-style copy — the endpoint
         // said "leave empty to use the default" while the whole point of this
         // group is that the user supplies the endpoint.
-        val defaultUrl = when {
-            customRelay -> ""
-            providerType == ProviderType.gemini -> "https://generativelanguage.googleapis.com/v1beta"
-            providerType == ProviderType.anthropic -> "https://api.anthropic.com"
-            providerType == ProviderType.openAI -> "https://api.openai.com"
-            else -> "https://api.example.com"
+        //
+        // [T-add-provider-default-endpoint] Every other type now opens with its
+        // vendor endpoint already written into the field (see [defaultEndpointFor]).
+        // The placeholder keeps that same value, so clearing the field still
+        // shows what an empty save falls back to.
+        val defaultUrl = if (customRelay) {
+            ""
+        } else {
+            defaultEndpointFor(providerType) ?: "https://api.example.com"
         }
         // T-mimo-anthropic-endpoint-android: Anthropic third-party
         // compatible services (e.g. Mimo) frequently host the Anthropic
@@ -257,25 +266,81 @@ internal fun ColumnScope.ApiKeyConfigSection(
         }
     }
 
+    // ── Custom parameters (collapsed by default) ───────────────────────
+    // [T-add-provider-custom-params] The three relay-facing knobs live on the
+    // detail page today, which means a relay is configured in two passes: save
+    // it, reopen it, then hunt three separate sections. They are offered here
+    // because the person typing a custom endpoint is exactly the person who
+    // needs them — but folded away, so a vendor add stays "paste key, save".
+    //
+    // Gates mirror the detail page's, not each other: the idle timeout only
+    // reaches the Chat Completions stream loop (so not under Responses API),
+    // and only the OpenAI and Anthropic senders inject a custom UA.
+    AddProviderCustomParamsSection(
+        params = customParams,
+        onParamsChange = { customParams = it },
+        showIdleTimeout = providerType == ProviderType.openAI && !useResponsesAPI,
+        showUserAgent = providerType == ProviderType.openAI || providerType == ProviderType.anthropic,
+    )
+
     // ── Save button (outside any section — terminal action) ────────────
     Spacer(Modifier.height(20.dp))
     MinisButton(
         onClick = {
+            // [T-add-provider-default-endpoint] The field now opens carrying the
+            // vendor's own endpoint, so an untouched save would otherwise write
+            // that host as a *custom* base URL and change how the provider
+            // behaves (custom-endpoint code paths, no bundled model catalog).
+            // Written out default → null, exactly as if it had never been typed.
+            // A voice template's base URL is never "the default" — it is the only
+            // address that vendor answers on — so it is exempt.
             val trimmedBase = customBaseURL.trim()
+            val resolvedBase = if (
+                !customRelay &&
+                !isVoiceTemplate &&
+                isVendorDefaultEndpoint(providerType, trimmedBase, appendV1Suffix)
+            ) {
+                null
+            } else {
+                trimmedBase.ifEmpty { null }
+            }
             val instance = ProviderInstance(
                 id = UUID.randomUUID().toString(),
                 label = label.ifBlank { blankLabelFallback },
                 providerType = providerType,
                 credentialType = ProviderCredential.apiKey,
-                customBaseURL = trimmedBase.ifEmpty { null },
+                customBaseURL = resolvedBase,
                 appendV1Suffix = appendV1Suffix,
                 // Only OpenAI-family providers expose the Responses API toggle.
                 useResponsesAPI = providerType == ProviderType.openAI && useResponsesAPI,
+                // [T-add-provider-custom-params] Unlike headers and the idle
+                // timeout, this one is a column on the instance itself, so it
+                // has to go in at construction — it cannot be filled in later
+                // without an UPDATE of the row that was just inserted.
+                customUserAgent = customParams.userAgent.trim().ifEmpty { null },
             )
             // [OpenMinis#306] False = cold-start placeholder; key/refresh/nav must not run.
             // The helper saves the key only on success and refreshes on IO.
             saveError = providerRepository.addInstanceFromUi(
-                instance, { providerRepository.saveApiKey(instance.id, apiKey.trim()) }, scope, onSaved,
+                instance = instance,
+                credential = {
+                    providerRepository.saveApiKey(instance.id, apiKey.trim())
+                    // [T-add-provider-custom-params] The other two are per-device
+                    // stores keyed by instance id, and the id only exists now.
+                    // Headers go through save() on IO and bump the ProviderFactory
+                    // revision so the first request already sees them; a write
+                    // that lands after the model refresh simply applies from the
+                    // next call on. The idle timeout is a plain pref write where
+                    // "the default value" means "never set", so passing it
+                    // unconditionally is the correct clear-the-key behaviour.
+                    if (customParams.headersText.isNotBlank()) {
+                        val headersText = customParams.headersText
+                        scope.launch { ProviderHeaderStore.save(instance.id, headersText) }
+                    }
+                    ResponseIdleTimeoutSetting.set(context, instance.id, customParams.idleTimeoutSeconds)
+                },
+                scope = scope,
+                onAdded = onSaved,
             )
         },
         modifier = Modifier
@@ -315,7 +380,13 @@ internal fun ColumnScope.OAuthConfigSection(
 
     // Manual OAuth token entry state
     var manualToken by remember { mutableStateOf("") }
-    var customBaseURL by remember { mutableStateOf("") }
+    // [T-add-provider-default-endpoint] Same promise as the API-key flow: the
+    // endpoint opens on the vendor's own address so a manual token is the only
+    // thing left to fill. Saving it untouched stores null (see the save button),
+    // which the Codex/OAuth path in ProviderFactory requires.
+    var customBaseURL by remember {
+        mutableStateOf(defaultEndpointFor(providerType).orEmpty())
+    }
     var appendV1Suffix by remember { mutableStateOf(providerType != ProviderType.gemini) }
 
     val signInLabel = when (providerType) {
@@ -497,20 +568,10 @@ internal fun ColumnScope.OAuthConfigSection(
         }
 
         // ── Or Configure Manually ──────────────────────────────────────
-        val defaultUrl = when (providerType) {
-            ProviderType.gemini -> "https://generativelanguage.googleapis.com/v1beta"
-            ProviderType.anthropic -> "https://api.anthropic.com"
-            ProviderType.openAI -> "https://api.openai.com"
-            ProviderType.openRouter -> "https://openrouter.ai/api/v1"
-            ProviderType.xAI -> "https://api.x.ai/v1"
-            // [T-kimi-oauth] /v1 is load-bearing (…/coding/… 404s without it).
-            ProviderType.kimiCode -> "https://api.kimi.com/coding/v1"
-            ProviderType.openAIResponses -> "https://api.openai.com"
-            // [G-P3] No endpoint on the instance — channels carry their own.
-            ProviderType.gateway -> ""
-            ProviderType.antigravity,
-            ProviderType.unsupported -> ""
-        }
+        // [T-add-provider-default-endpoint] Shared with the API-key flow so the
+        // four types that used to fall through to api.example.com
+        // (openRouter/xAI/kimiCode and the iOS-only ones) show a real hint.
+        val defaultUrl = defaultEndpointFor(providerType) ?: ""
         SettingsSection(
             header = stringResource(R.string.add_provider_or_configure_manually),
             footer = stringResource(R.string.add_provider_for_third_party_coding_plans_e_g_minimax),
@@ -545,13 +606,22 @@ internal fun ColumnScope.OAuthConfigSection(
         Spacer(Modifier.height(20.dp))
         MinisButton(
             onClick = {
+                // [T-add-provider-default-endpoint] Unchanged pre-filled default →
+                // null, so a manual-token instance is stored exactly like one
+                // where the field had been left empty. The Codex path in
+                // ProviderFactory only engages while the base is null.
                 val trimmedBase = customBaseURL.trim()
+                val resolvedBase = if (isVendorDefaultEndpoint(providerType, trimmedBase, appendV1Suffix)) {
+                    null
+                } else {
+                    trimmedBase.ifEmpty { null }
+                }
                 val instance = ProviderInstance(
                     id = UUID.randomUUID().toString(),
                     label = label.ifBlank { providerType.displayName },
                     providerType = providerType,
                     credentialType = ProviderCredential.oauth,
-                    customBaseURL = trimmedBase.ifEmpty { null },
+                    customBaseURL = resolvedBase,
                     appendV1Suffix = appendV1Suffix,
                 )
                 // [OpenMinis#306] Never write bearer/refresh on a refused add.

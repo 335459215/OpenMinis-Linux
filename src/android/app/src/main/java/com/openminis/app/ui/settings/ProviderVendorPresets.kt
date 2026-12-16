@@ -1,37 +1,22 @@
 package com.openminis.app.ui.settings
 
 import androidx.annotation.StringRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.openminis.app.R
 import com.openminis.app.data.model.ProviderType
-import com.openminis.app.ui.theme.m3Icon
 
 /**
  * [T-android-vendor-presets] One-tap preset for a mainstream provider vendor,
@@ -212,17 +197,22 @@ internal val vendorPresets: List<VendorPreset> = listOf(
 )
 
 /**
- * [T-android-vendor-presets] The vendor-preset UI: a collapsible FilterChip
- * grid of the catalog's presets for [providerType], rendered inside the
- * endpoint card directly above the base-URL field it feeds. Emits nothing (not
- * even the row label) for a protocol the catalog doesn't cover, so every other
- * protocol's endpoint card stays byte-identical to before.
+ * [T-android-vendor-presets] The vendor-preset UI: a FilterChip grid of the
+ * catalog's presets for [providerType], rendered inside the endpoint card
+ * directly above the base-URL field it feeds. Emits nothing for a protocol the
+ * catalog doesn't cover, so every other protocol's endpoint card stays
+ * byte-identical to before.
  *
  * Selection is derived statelessly: a chip is selected while the current base
  * URL equals that preset's endpoint (trailing-slash insensitive), so manual
  * edits simply deselect it. Under the chips sits a one-line caption — the
- * picked vendor's "where to get a key" hint, or, before any pick, what
- * tapping a chip does.
+ * picked vendor's "where to get a key" hint.
+ *
+ * [T-vendor-presets-always-open] The grid is always visible, with no
+ * "厂商预设 · N 个厂商 ⌄" header row: a preset the user has to open a drawer
+ * to find isn't a preset, and the row cost a tap before every single pick.
+ * The chips still address a catalog the user can't otherwise see, so they
+ * stay; only the disclosure around them is gone.
  *
  * Lives here rather than in AddProviderScreen because that file is pinned at
  * its architecture ceiling; the same reason [providerDisplayOrder] and the
@@ -244,75 +234,29 @@ internal fun VendorPresetChipSection(
         preset.baseUrl != null &&
             currentBaseUrl.trim().trimEnd('/') == preset.baseUrl.trimEnd('/')
     }
-    // [T-vendor-presets-collapsed] Collapsed by default, like the gateway's
-    // strategy drawer. Thirteen vendors wrap into five rows (~700px) and pushed
-    // the endpoint field, the /v1 switch and the API-format choice below the
-    // fold — the very fields this section exists to fill in. The header states
-    // the one thing worth knowing at a glance (which vendor is picked, or how
-    // many there are) and opens the grid on request.
-    var expanded by rememberSaveable(providerType) { mutableStateOf(false) }
-    // Picking a vendor collapses the grid again: the user came here to fill in
-    // an endpoint, and the caption below already says where to get the key.
-    Row(
+    // [T-vendor-chips-wrap] FlowRow, not a horizontalScroll Row: three chips
+    // (DeepSeek / 智谱 GLM / Kimi（Moonshot）) already exceed the width of a
+    // 360dp phone, so the third one was drawn clipped at the screen edge with
+    // its rounded end cut off — it read as a broken render, not as "scroll me",
+    // and there is no scroll affordance on a chip row. Wrapping whole chips
+    // keeps every label intact and lets the user see all of them at once.
+    FlowRow(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { expanded = !expanded }
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // 6dp, not 8dp: FilterChip already carries its own vertical padding,
+        // so 8dp between rows came out as 56dp of pitch — twelve vendors then
+        // covered 700px and pushed the endpoint field off the screen.
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = stringResource(R.string.add_provider_vendor_presets),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = matchedPreset?.let { stringResource(it.labelRes) }
-                ?: stringResource(R.string.add_provider_vendor_presets_count, typePresets.size),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Icon(
-            imageVector = m3Icon(Icons.Default.KeyboardArrowDown),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier
-                .size(20.dp)
-                .rotate(if (expanded) 180f else 0f),
-        )
-    }
-    if (expanded) {
-        Spacer(Modifier.height(8.dp))
-        // [T-vendor-chips-wrap] FlowRow, not a horizontalScroll Row: three chips
-        // (DeepSeek / 智谱 GLM / Kimi（Moonshot）) already exceed the width of a
-        // 360dp phone, so the third one was drawn clipped at the screen edge with
-        // its rounded end cut off — it read as a broken render, not as "scroll me",
-        // and there is no scroll affordance on a chip row. Wrapping whole chips
-        // keeps every label intact and lets the user see all of them at once.
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            // 6dp, not 8dp: FilterChip already carries its own vertical padding,
-            // so 8dp between rows came out as 56dp of pitch — twelve vendors then
-            // covered 700px and pushed the endpoint field off the screen even
-            // though the user only opened the grid to tap one.
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            typePresets.forEach { preset ->
-                val presetLabel = stringResource(preset.labelRes)
-                FilterChip(
-                    selected = preset == matchedPreset,
-                    onClick = {
-                        onPick(preset, presetLabel)
-                        expanded = false
-                    },
-                    label = { Text(presetLabel, maxLines = 1) },
-                )
-            }
+        typePresets.forEach { preset ->
+            val presetLabel = stringResource(preset.labelRes)
+            FilterChip(
+                selected = preset == matchedPreset,
+                onClick = { onPick(preset, presetLabel) },
+                label = { Text(presetLabel, maxLines = 1) },
+            )
         }
     }
     if (matchedPreset != null) {

@@ -1,4 +1,4 @@
-package com.openminis.app.ui.chat
+package com.openminis.app.agent
 
 /**
  * Independent of tokens, UI paging and the global runaway ceiling. A round is

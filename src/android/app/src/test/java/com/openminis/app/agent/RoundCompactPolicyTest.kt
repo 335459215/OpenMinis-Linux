@@ -1,4 +1,4 @@
-package com.openminis.app.ui.chat
+package com.openminis.app.agent
 
 import junit.framework.TestCase
 

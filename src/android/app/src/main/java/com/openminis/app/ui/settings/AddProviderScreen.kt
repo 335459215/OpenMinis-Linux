@@ -266,11 +266,11 @@ private fun ChooseProviderScreen(
                     ProviderType.openRouter -> "OpenRouter"
                     ProviderType.xAI -> "xAI (Grok)"
                     ProviderType.kimiCode -> "Kimi Code"
-                    // [G-P3] Localized gateway title (enum displayName is
-                    // English-only in the pure-JVM core model).
-                    ProviderType.gateway -> stringResource(R.string.provider_type_gateway)
                     // [T-android-provider-type-parity] Fall back to the enum's
                     // own display name for types this screen doesn't curate.
+                    // Gateway is not offered here (it is the routing layer);
+                    // its settings entry lives in SettingsCatalog, not this list.
+                    ProviderType.gateway,
                     ProviderType.openAIResponses,
                     ProviderType.antigravity,
                     ProviderType.unsupported -> type.displayName
@@ -288,7 +288,7 @@ private fun ChooseProviderScreen(
                     // creation; reuse the OpenAI copy for the Responses API and
                     // a generic line for the undrivable types.
                     ProviderType.openAIResponses -> R.string.add_provider_subtitle_openai
-                    ProviderType.gateway -> R.string.add_provider_subtitle_gateway
+                    ProviderType.gateway,
                     ProviderType.antigravity,
                     ProviderType.unsupported -> R.string.add_provider_subtitle_openai
                 }
@@ -477,7 +477,19 @@ private fun ConfigureProviderScreen(
         labelEdited = true
     }
     var apiKey by remember { mutableStateOf("") }
-    var customBaseURL by remember { mutableStateOf(voiceTemplate?.baseURL ?: "") }
+    // [T-add-provider-default-endpoint] A vendor pick ships its endpoint, so
+    // adding one is "paste the key, save": the field opens already carrying
+    // https://api.openai.com (the user may still change it). Saving that
+    // untouched value is normalised back to "no custom base URL" by
+    // [isVendorDefaultEndpoint], so pre-filling changes nothing downstream.
+    // 自定义中转 stays empty — that group's whole point is the user's endpoint —
+    // and a voice template brings its own.
+    var customBaseURL by remember {
+        mutableStateOf(
+            voiceTemplate?.baseURL
+                ?: if (customRelay) "" else defaultEndpointFor(providerType).orEmpty(),
+        )
+    }
 
     // [T-voice-template-title] A voice template rides on a protocol type — its
     // `providerType` is openAI or anthropic purely because that is the wire
@@ -545,4 +557,3 @@ private fun ConfigureProviderScreen(
 
     }
 }
-

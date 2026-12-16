@@ -224,3 +224,35 @@ ModelScope国内/国际的OTP到推理凭据交换没有可靠验证，必须继
 **边界（必须保留）**：21 张为静态设计稿，非运行截图，不代表功能已实现。不能证明真实 backdrop 采样、动态透射、滚动边缘、模糊性能与降级切换——须在 I0/I1 用同视口、同数据、同状态的实机截图比稿。本轮未改生产代码、未提交、`dev` 分支 314 项既有改动原样保留。
 
 **当前门禁**：D1 稿件齐备，**等待用户确认**。确认前不进入实现。
+
+### 11.3 D2 结构稿（2026-12-15，HTML+CSS+Playwright 精确渲染）
+
+D1 的 21 张因结构性问题不作基线，按真实代码重画 D2。依据：`.review/d1-render/D2-STRUCTURE-SPEC.md`（v2，结构唯一依据）、`D2-TEAM-SPEC.md`、`TEAM-SPEC.md`（视觉铁律）。
+
+**产出**：`d2-*.html` + 同名 `.png` 共 60 张（35 张基准稿 + 18 张暗色变体 + 7 张大字号变体），总览 `D2-概览.html`（图片 base64 内嵌，双击可看）、`D2-概览.pdf`、`D2-概览-top.png`。手机画布 390×847（@2x 出图 780×1694，部分早期稿 @3x 1170×2541），平板 1536×1152（@2x 3072×2304）。
+
+**已落实的口径（稿与代码一致）**：
+- 两条通道不混：模块渠道 = 验证码 / Token / Cookie / OAuth 登录，详情里是「凭证」+「账号」；常规提供商与自定义 = API 密钥 + API 地址，详情里是「密钥池」（`provider_detail_pool_header` 已由「账号池」改为「密钥池」；`native_accounts` 仍是「账号」）。
+- 列表页只放已添加成功的（模块渠道必须登录成功才进列表，登录一半不显示）；没有「最近添加」、没有「常规服务商」占位行、没有底部添加行；添加入口只有顶栏一个 `+`。
+- 添加页第一步三组共 8 行：常规提供商 7 行（OpenAI / Anthropic / Gemini / xAI / Kimi Code / OpenRouter / 语音对话服务商 1 行入口，8 个模板点进去再列）→ 模块渠道 1 行 → 自定义 1 行；组序固定，自定义最后。网关不是渠道，不出现在添加页、列表页（`providerDisplayOrder` 已不含 gateway）。
+- 常规提供商配置页端点预填真实主机地址（如 `https://api.openai.com`，不带 `/v1`，可改）；保存时若未改动则归一化回 `customBaseURL = null`（`AddProviderPresets.kt` 的 `defaultEndpointFor` / `isVendorDefaultEndpoint`）。
+- 自定义标识、密钥、地址全部为空（只有占位符）；两边「自定义参数」默认折叠（`AddProviderCustomParamsSection`，`expanded = false`）；厂商预设 12 个 chip 平铺、不再折叠（`ProviderVendorPresets.kt` 已去掉「厂商预设 / N 个厂商」标题行与 `expanded` 状态）。
+- 底栏（`HomeNavigationScaffold.kt` HomeTab）会话 / 工具 / 任务 / 我的，仅根页面有；分类页与详情页无底栏。状态三态词为 可用 / 需重新登录 / 已停用。
+- 术语以 `values-zh/**/*.xml` 与 `D2-TEAM-SPEC.md` §五 为准，禁用词（工作台、模型服务、API 路由、独立渠道、未验收、Agent2API 网关 等）未出现在稿面。
+
+**代码侧同期改动（未提交，已在工作区）**：`AddProviderScreen.kt`、`AddProviderConfigSections.kt`、`AddProviderPresets.kt`、`ProviderVendorPresets.kt`、`values/strings.xml`、`values-zh/strings.xml` 六个已跟踪文件；新增 `AddProviderCustomParams.kt` 与 `AddProviderPresetsTest.kt`（9 个 `@Test`）。此前提炼记录：`:app:testReleaseUnitTest --offline` 9/9 通过、`:app:compileReleaseKotlin --offline` BUILD SUCCESSFUL（本轮未复跑，本机 gradle 不在 PATH）。新增字符串只加了 values 与 values-zh，其它 locale 走英文回退。
+
+**自动化审计**：`node audit-d2.mjs` → 尺寸 OK 60 / 尺寸错 0 / 缺 html 0；关键术语 vs values-zh 0 不符；余 70 个短语为人眼确认项（多为设计说明用词）。`node audit-d2.mjs --dom` → 各页 `tabbar` 检查通过（会话页/浮层页无底栏，无残留文字按钮）。
+
+**边界声明（必须保留）**：60 张为静态设计稿，非运行截图，不代表任何功能已实现。不能证明真实 backdrop 采样、动态透射、滚动边缘、模糊性能与降级切换——须在 I0/I1 用同视口、同数据、同状态的实机截图比稿验收。本轮未提交、未回滚、未清理工作区既有改动。
+
+**当前门禁**：D2 结构稿齐备，**等待用户逐组验收**。待用户裁定项：第三组命名——用户口头称「自定义 API 地址」，代码现值 `add_provider_custom_relay` =「自定义中转」；稿中组名为「自定义」、行标题为「自定义中转」。用户确认后只改这一条 string 与对应稿子。
+
+**待办（结构稿确认前后均可推进，不涉及生产代码以外的顺手改动）**：D2-STRUCTURE-SPEC 第七章列出的 11 条生产缺陷属代码侧待办（本轮未改）。
+
+**2026-12-15 续做（P3 清理 + 全量单测修复）**：
+- 删除 `add_provider_vendor_presets` / `_pick_hint` / `_count` 三条已无 Kotlin 引用的字符串（`values/strings.xml` 与 `values-zh/strings.xml` 各 3 条，连同过时注释）。
+- `AddProviderScreen.kt` 中两处 `ProviderType.gateway` 分支并入 `when` 的公共回退臂（不再单独指向 `provider_type_gateway` / `add_provider_subtitle_gateway`；两字符串仍由 `SettingsCatalog.kt:23` 引用，保留）；`AddProviderPresets.kt` 注释同步。
+- `AddProviderCustomParams.kt` 折叠箭头由 `Icons.Default.KeyboardArrowRight` 改为 `Icons.AutoMirrored.Filled.KeyboardArrowRight`：全量单测的 `M3IconsTest` 源扫描要求每个 `m3Icon(...)` 引用都在 `M3Icons.kt` 映射表内（`Icons.Filled.*KeyboardArrowRight` 不在表内，`AutoMirrored` 在 `:338`）。
+- 离线验证：`:app:compileReleaseKotlin --offline` BUILD SUCCESSFUL；定向 `AddProviderPresetsTest` 9/9 通过；全量 `:app:testReleaseUnitTest --offline` BUILD SUCCESSFUL（suites=826 tests=6827 failures=0 errors=0 skipped=6）。
+- 状态三态用词已统一（用户 2026-12-15 裁定「选 2」，以口径为准）：`values-zh/native_channels.xml:7` 的 `native_account_needs_login` 改为「需重新登录」；稿子 7 份 html（d2-01/d2-01-dark/d2-02-module-channel/d2-17/d2-19/d2-19-dark/d2-19-bigtype）同步改并重渲，D2-STRUCTURE-SPEC.md、TEAM-SPEC.md、gen-detail.mjs、gen-overview.mjs、icons.js 注释同步；总览三件已重生成；audit-d2.mjs 60/60 OK、术语不符 0。用户口径三态词为 可用 / 需重新登录 / 已停用。

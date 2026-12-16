@@ -2,6 +2,7 @@ package com.openminis.app.ui.chat
 
 import com.openminis.app.data.ContextPolicy
 import com.openminis.app.agent.RoundCompactRuntime
+import com.openminis.app.agent.RoundCompactPolicy
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.openminis.app.logging.AppLogger

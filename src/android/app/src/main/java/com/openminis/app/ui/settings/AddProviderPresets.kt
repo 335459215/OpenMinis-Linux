@@ -28,8 +28,8 @@ internal val providerDisplayOrder = listOf(
     // [T-gateway-is-not-a-channel] The gateway is NOT offered here. It is the
     // protocol-conversion + routing layer every channel already goes through;
     // it is not a channel a user adds. The enum case stays (saved instances and
-    // iOS packages must still decode), and its row copy in AddProviderScreen
-    // stays for exhaustive `when`, but nothing creates a new one from this list.
+    // iOS packages must still decode), and AddProviderScreen's `when` folds it
+    // into the shared fallback arm, but nothing creates a new one from this list.
 )
 
 /**
@@ -69,6 +69,78 @@ internal fun uniqueInstanceLabel(existing: Set<String>, base: String): String {
     var n = 2
     while ("$base $n" in existing) n++
     return "$base $n"
+}
+
+/**
+ * The endpoint a provider type ships with, so [ConfigureProviderScreen] can
+ * pre-fill the 端点 field: picking "OpenAI" then means "paste key, save"
+ * instead of asking the user to type a host they may not know by heart.
+ *
+ * The value is plain data, deliberately not a Compose string — it is compared
+ * against user input on save ([isVendorDefaultEndpoint]) and must match the
+ * senders' constants byte for byte.
+ *
+ * Shape follows `ProviderConfig.effectiveBaseURL`: a bare host for every type
+ * whose "/v1" toggle is shown (the toggle appends the version segment), the
+ * full version path only for Gemini, whose toggle is hidden. null means the
+ * type has no vendor default — the gateway and the types that only arrive from
+ * an iOS package never had one, and 自定义中转 must inherit nothing.
+ */
+internal fun defaultEndpointFor(type: ProviderType): String? = when (type) {
+    // ProviderFactory falls back to "https://api.openai.com/v1"; the toggle
+    // supplies the /v1 here, so a bare host is the honest pre-fill.
+    ProviderType.openAI,
+    ProviderType.openAIResponses -> "https://api.openai.com"
+    // AnthropicProvider's own default: no version segment; buildRequest strips
+    // a trailing /v1 and appends /v1/messages itself.
+    ProviderType.anthropic -> "https://api.anthropic.com"
+    // Gemini has no toggle, so the version path belongs in the value.
+    ProviderType.gemini -> "https://generativelanguage.googleapis.com/v1beta"
+    ProviderType.xAI -> "https://api.x.ai"
+    // KimiDeviceFlow.CODING_API_BASE — the /v1 the factory appends is
+    // load-bearing, so the pre-fill stops at the host.
+    ProviderType.kimiCode -> "https://api.kimi.com/coding"
+    // OpenRouter is the one type whose base URL carries its version segment
+    // already: ProviderFactory hardcodes https://openrouter.ai/api/v1 and the
+    // provider keys off the host. Its endpoint section is not rendered in the
+    // API-key flow at all, so this value only ever reaches the OAuth manual
+    // field and [isVendorDefaultEndpoint].
+    ProviderType.openRouter -> "https://openrouter.ai/api/v1"
+    ProviderType.gateway,
+    ProviderType.antigravity,
+    ProviderType.unsupported -> null
+}
+
+/**
+ * Whether [value] is merely the vendor default written out, in which case it
+ * must be persisted as `null` instead of as a custom base URL.
+ *
+ * This is not cosmetic. A non-null `customBaseURL` changes the provider:
+ * Anthropic flips [isCustomEndpoint]-style behaviour (interleaved thinking,
+ * beta headers), the OpenAI OAuth/Codex path is only taken while the base is
+ * null, and `AnthropicModelsApi` treats a set base URL as "custom endpoint" and
+ * stops falling back to its bundled model catalog. Pre-filling the field must
+ * therefore leave a saved instance byte-identical to one where the user never
+ * touched it.
+ *
+ * [appendV1] is part of the identity: with the "/v1" toggle off, the bare host
+ * no longer resolves to the vendor default, so the value is genuinely custom
+ * and has to be stored.
+ */
+internal fun isVendorDefaultEndpoint(
+    type: ProviderType,
+    value: String,
+    appendV1: Boolean,
+): Boolean {
+    if (appendV1 != (type != ProviderType.gemini)) return false
+    val default = defaultEndpointFor(type)?.trimEnd('/') ?: return false
+    val normalized = value.trim().trimEnd('/')
+    if (normalized.equals(default, ignoreCase = true)) return true
+    // With the toggle on, `effectiveBaseURL` appends the version segment, so
+    // the same endpoint written out in full resolves identically — clear it.
+    // Harmless for OpenRouter, whose base already ends in /v1: the check there
+    // is skipped because "…/api/v1/v1" is not what anyone typed.
+    return appendV1 && normalized.equals("$default/v1", ignoreCase = true)
 }
 
 // [T-hardcoded-strings] These descriptions were English-only string
