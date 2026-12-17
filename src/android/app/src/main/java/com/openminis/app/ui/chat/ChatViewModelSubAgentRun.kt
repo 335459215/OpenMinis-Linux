@@ -304,7 +304,19 @@ internal suspend fun ChatViewModel.runOneSubAgentInner(
                     )
                 }
                 val attemptResult: ToolExecutionResult? = try {
-            withContext(SubAgentLane(laneId)) {
+            // [T-subagent-own-routing-budget] 子代理曾继承父 agent loop 的
+            // RoutingExecutionContext（maxAttempts=32，整个 loop 共享）。一个回合
+            // 里 4 个并行子代理各自跑多轮重试时，32 次尝试很快被耗尽，之后每个
+            // lane 的每次请求都在 FacadeModelProvider.claimAttempt() 里失败并抛
+            // "request budget exhausted"——父会话明明还能用，子代理全军覆没。
+            // 每个 lane attempt 用自己全新的路由上下文，预算与父 loop 隔离。
+            withContext(
+                SubAgentLane(laneId) +
+                    com.openminis.app.routing.RoutingExecutionContext(
+                        sessionId = parentSession,
+                        attribution = captureRouteAttribution(provider, entry.id, null),
+                    ),
+            ) {
             var lastUiMs = 0L
             suspend fun onStep(turn: Int, toolName: String) {
                 com.openminis.app.service.SubAgentActivityTracker.updateProgress(
