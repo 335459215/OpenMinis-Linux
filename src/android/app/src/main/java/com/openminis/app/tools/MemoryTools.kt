@@ -3,6 +3,8 @@ package com.openminis.app.tools
 import com.openminis.app.data.authority.MemoryAuthority
 import com.openminis.app.data.authority.MemoryOrigin
 import com.openminis.app.data.repository.MemoryRepository
+import com.openminis.app.data.repository.MemoryRevision
+import com.openminis.app.data.repository.MemoryWriteRevisionGuard
 import org.json.JSONObject
 
 /**
@@ -48,6 +50,11 @@ object MemoryTools {
             val content = obj.optString("content", "")
             val toolTitle = obj.optString("tool_title", "memory_write")
             val revision = obj.optString("revision", "").takeIf { it.isNotBlank() }
+            // [F3] 参数层形状门：畸形 revision 在任何文件 IO 之前就拒绝，并复用
+            // guard 的同一条文案，模型不会对同一个错误看到两种诊断。
+            if (revision != null && !MemoryRevision.wellFormed(revision)) {
+                return ToolResult(MemoryWriteRevisionGuard.malformedCopy(), false, toolTitle)
+            }
 
             if (content.isBlank()) {
                 ToolResult("Error: Missing required 'content' parameter", false, toolTitle)
@@ -93,7 +100,7 @@ object MemoryTools {
             val result = repository.getMemory(keywords, scope)
             val revision = repository.currentDailyRevision()
             val withRevision = if (revision != null) {
-                "$result\n\n[当前日志 revision: $revision — 用 memory_write 并发安全写入时，把它作为 revision 参数传入]"
+                "$result\n\n[当前日志 revision: $revision — 带日期前缀（YYYY-MM-DD:hash），只在当天有效；memory_write 并发安全写入时把它作为 revision 传入，跨天写入请省略该参数]"
             } else result
             ToolResult(withRevision, true, toolTitle)
         } catch (e: Exception) {

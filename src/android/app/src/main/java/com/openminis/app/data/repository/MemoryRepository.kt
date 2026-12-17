@@ -244,9 +244,18 @@ class MemoryRepository(private val memoryDir: File) {
 
         val existing = if (file.exists()) file.readText() else ""
         if (expectedRevision != null) {
-            val actual = Digest.sha256Hex(existing)
-            if (!actual.startsWith(expectedRevision)) {
-                return "Error: MEMORY_CONFLICT — 日志文件已被并发更新（期望 revision $expectedRevision，实际 ${actual.take(16)}…）。请先 memory_get 重新读取后再写。"
+            // [T-memory-revision-day-scoped] 先比日期再比哈希：revision 形如
+            // YYYY-MM-DD:hash16，跨午夜拿到昨天的 revision 会被明确判定为
+            // 「翻页」而不是并发冲突；畸形输入（空哈希/短前缀）在形状门就拒绝。
+            MemoryWriteRevisionGuard.refusal(
+                expectedRevision = expectedRevision,
+                fileName = fileName,
+                dayFileExists = existing.isNotEmpty(),
+                hashOf = { Digest.sha256Hex(it) },
+                existingContent = existing,
+            )?.let { refusal ->
+                Log.w(TAG, "memory write rejected: $fileName — ${refusal.take(80)}")
+                return refusal
             }
         }
         val entryCount = ENTRY_MARK.findAll(existing).count()
@@ -257,7 +266,7 @@ class MemoryRepository(private val memoryDir: File) {
 
         return try {
             writeTextAtomic(file, newContent)
-            val newRevision = Digest.sha256Hex(newContent).take(16)
+            val newRevision = MemoryRevision.token(fileName.removeSuffix(".md"), newContent)
             Log.i(TAG, "Memory written to $fileName (${content.length} chars, revision $newRevision)")
             indexForEmbeddingsAsync(file)
             "Memory saved to $fileName (${content.length} chars, revision $newRevision)"
@@ -269,9 +278,10 @@ class MemoryRepository(private val memoryDir: File) {
 
     /** [T-memory-revision] 今日日志文件当前 revision（不存在返回 null）。 */
     fun currentDailyRevision(): String? {
-        val file = File(memoryDir, "${IsoTime.formatLocalDate()}.md")
+        val fileName = "${IsoTime.formatLocalDate()}.md"
+        val file = File(memoryDir, fileName)
         if (!file.exists()) return null
-        return Digest.sha256Hex(file.readText()).take(16)
+        return MemoryRevision.token(fileName.removeSuffix(".md"), file.readText())
     }
 
     // -- memory_get --

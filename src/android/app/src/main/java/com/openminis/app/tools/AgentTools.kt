@@ -456,7 +456,7 @@ background=true detaches the wave: this call returns a dispatch_id at once inste
         parameters = mapOf(
             "tool_title" to AgentToolParam("string", "A concise 5-10 word summary of what this tool call does, shown to the user (e.g. 'Save user preference for Python', 'Note today's project context'). Use the same language as the user."),
             "content" to AgentToolParam("string", "The memory content to write. Use concise Markdown with a short heading (## Topic) and context about what was done/learned."),
-            "revision" to AgentToolParam("string", "Optional. Pass the current log revision (reported at the end of memory_get) to make the write conflict-safe; the write fails with MEMORY_CONFLICT instead of overwriting a concurrent update."),
+            "revision" to AgentToolParam("string", "Optional. Pass the CURRENT day's log revision (reported at the end of memory_get as `YYYY-MM-DD:hash`) to make the write conflict-safe. A revision minted for another day is rejected as a rollover, not a conflict; omit it to create today's log."),
         ),
         required = listOf("tool_title", "content"),
         propertyOrdering = listOf("tool_title", "content", "revision"),
