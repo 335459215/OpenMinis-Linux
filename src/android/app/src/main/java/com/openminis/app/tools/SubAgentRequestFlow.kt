@@ -30,12 +30,26 @@ internal fun subAgentRequestFlow(
         "within ${firstTimeoutMs / 1000}s",
     request: () -> Flow<LLMStreamChunk>,
 ): Flow<LLMStreamChunk> = channelFlow {
+    // [T-subagent-own-routing-budget] 每次子代理请求（= 每个 LLM turn 的一次
+    // stream 调用）用全新 RoutingExecutionContext：request() 在收集者上下文里
+    // 构造，FacadeModelProvider 的 claimAttempt() 从这里取预算。子代理此前
+    // 继承父 agent loop 的外层上下文（SendExt 给整个 runAgentLoop 只建一个，
+    // maxAttempts=32），父+多个 lane 的每轮请求共享这 32 次，长任务或并行
+    // 派发时必然耗尽并全体抛 "request budget exhausted"——而主循环每回合
+    // 走 routeAttemptContext() 新建，所以主代理照常可用。
+    val parent = coroutineContext[com.openminis.app.routing.RoutingExecutionContext]
+    val fresh = com.openminis.app.routing.RoutingExecutionContext(
+        sessionId = parent?.sessionId,
+        attribution = parent?.attribution,
+    )
     ProviderKeyGate.withPermit(gateKey) {
-        request().streamStallWatchdog(
-            firstTimeoutMs = firstTimeoutMs,
-            idleTimeoutMs = idleTimeoutMs,
-            firstContentTimeoutMs = firstContentTimeoutMs,
-            firstContentReason = firstContentReason,
-        ).collect { send(it) }
+        kotlinx.coroutines.withContext(fresh) {
+            request().streamStallWatchdog(
+                firstTimeoutMs = firstTimeoutMs,
+                idleTimeoutMs = idleTimeoutMs,
+                firstContentTimeoutMs = firstContentTimeoutMs,
+                firstContentReason = firstContentReason,
+            ).collect { send(it) }
+        }
     }
 }
