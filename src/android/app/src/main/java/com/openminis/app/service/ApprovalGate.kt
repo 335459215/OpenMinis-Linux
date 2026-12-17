@@ -147,9 +147,32 @@ object ApprovalGate {
 
     suspend fun waitFor(id: String, sessionId: String? = null): Boolean {
         if (id.isEmpty()) return true
-        val detail = approvalDetails[id] ?: return false
-        if (sessionId != null && detail.sessionId != sessionId) return false
-        val flow = pending[id] ?: return false
+        // [T-approval-session-mismatch-log] 早退不再静默：waitFor==false 会被调用方
+        // 一律翻译成「用户拒绝」，sessionId 漂移（草稿→真实 UUID / 切会话）的
+        // 路由错误看起来就像用户按了拒绝，现场却没有一行日志。带上两个 session
+        // id 与工具名记下来。
+        val detail = approvalDetails[id] ?: run {
+            com.openminis.app.logging.AppLogger.warning(
+                "ApprovalGate",
+                "waitFor($id) has no filed request (already resolved or never filed)",
+            )
+            return false
+        }
+        if (sessionId != null && detail.sessionId != sessionId) {
+            com.openminis.app.logging.AppLogger.warning(
+                "ApprovalGate",
+                "waitFor($id) session mismatch: tool=${detail.toolName} " +
+                    "filedSession=${detail.sessionId} callerSession=$sessionId",
+            )
+            return false
+        }
+        val flow = pending[id] ?: run {
+            com.openminis.app.logging.AppLogger.warning(
+                "ApprovalGate",
+                "waitFor($id) has a detail but no pending channel (tool=${detail.toolName})",
+            )
+            return false
+        }
         return try { withTimeout(TIMEOUT_MS) { flow.first { it != null } == true } }
         catch (_: TimeoutCancellationException) { deny(id, sessionId); false }
         catch (_: Exception) { deny(id, sessionId); false }
@@ -186,8 +209,21 @@ object ApprovalGate {
     }
 
     private fun resolve(id: String, value: Boolean, sessionId: String? = null) {
-        val detail = approvalDetails[id] ?: return
-        if (sessionId != null && detail.sessionId != sessionId) return
+        val detail = approvalDetails[id] ?: run {
+            com.openminis.app.logging.AppLogger.warning(
+                "ApprovalGate",
+                "resolve($id, value=$value) has no filed request (already resolved or never filed)",
+            )
+            return
+        }
+        if (sessionId != null && detail.sessionId != sessionId) {
+            com.openminis.app.logging.AppLogger.warning(
+                "ApprovalGate",
+                "resolve($id, value=$value) session mismatch: tool=${detail.toolName} " +
+                    "filedSession=${detail.sessionId} callerSession=$sessionId",
+            )
+            return
+        }
         approvalDetails.remove(id)
         pending.remove(id)?.value = value
         refreshPendingBroadcast()
