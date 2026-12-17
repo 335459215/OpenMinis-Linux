@@ -21,7 +21,7 @@
     "src/android/app/src/main/java/com/openminis/app/accessibility/A11yAppPolicy.kt": 8,
     "src/android/app/src/main/java/com/openminis/app/accessibility/SkillReplayEngine.kt": 11,
     "src/android/app/src/main/java/com/openminis/app/agent/ContextAssemblySnapshot.kt": 6,
-    "src/android/app/src/main/java/com/openminis/app/agent/MessageTransformers.kt": 16,
+    "src/android/app/src/main/java/com/openminis/app/agent/MessageTransformers.kt": 9,
     "src/android/app/src/main/java/com/openminis/app/agent/SoulStore.kt": 1,
     "src/android/app/src/main/java/com/openminis/app/autogroup/AutoGroupPlanner.kt": 5,
     "src/android/app/src/main/java/com/openminis/app/autogroup/AutoGroupPlannerSelfTest.kt": 17,

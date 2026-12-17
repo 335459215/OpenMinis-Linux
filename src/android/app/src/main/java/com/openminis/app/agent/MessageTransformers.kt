@@ -170,21 +170,49 @@ object MessageTransformerChain {
             // [T-user-transformers-wired] Idempotency sentinel: already stamped
             // once this request — never stamp twice (cross-hour retries would
             // otherwise accumulate conflicting timestamps).
-            if (text.contains("<system-note>当前时间")) return null
-            // Skip for messages that clearly aren't time-sensitive
-            // (pure code/file operations don't benefit from a clock stamp).
-            val needsTime = TIME_SENSITIVE_HINTS.any { hint -> text.contains(hint, ignoreCase = true) }
-            if (!needsTime) return null
+            if (carriesClockNote(text)) return null
+            // [T-time-hint-precision] Only when the user actually ASKS for the
+            // clock — the old loose substring list ("时间", "提醒", "分钟",
+            // "小时", "今天", "安排") matched nearly every everyday turn and
+            // stamped a clock note onto ordinary messages.
+            if (!hasTimeHint(text)) return null
             val now = java.time.Instant.ofEpochMilli(context.nowMillis)
                 .atZone(java.util.TimeZone.getDefault().toZoneId())
             return "<system-note>当前时间: ${format.format(now)}</system-note>"
         }
 
-        private val TIME_SENSITIVE_HINTS = listOf(
-            "现在", "now", "today", "今天", "几点", "时间", "weather", "天气",
-            "remind", "提醒", "schedule", "安排", "分钟", "小时", "minute", "hour",
+        internal fun carriesClockNote(text: String): Boolean = text.contains(CLOCK_HEAD)
+
+        /**
+         * [T-time-hint-precision] One pattern matching phrases that actually ask
+         * for the clock. The note we appended earlier contains "当前时间" (a
+         * phrase this pattern looks for), so every <system-note>…</system-note>
+         * span is cut out before testing — otherwise a stamped message would
+         * look like a permanent time question.
+         */
+        internal fun hasTimeHint(text: String): Boolean {
+            val bare = NOTE_SPAN.replace(text, " ")
+            return timeHintPattern.containsMatchIn(bare)
+        }
+
+        internal fun stamp(nowMs: Long): String = format.format(
+            java.time.Instant.ofEpochMilli(nowMs).atZone(java.time.ZoneId.systemDefault()),
+        )
+
+        private const val CLOCK_HEAD = "<system-note>当前时间"
+        private val NOTE_SPAN = Regex("<system-note>[\\s\\S]*?</system-note>")
+        private val timeHintPattern = Regex(
+            "现在几点|几点了|几点钟|当前时间|现在时间|什么时间|几号|日期|几月几号|星期几|周几|" +
+                "what time|current time|today's date|what day|weather|天气",
+            RegexOption.IGNORE_CASE,
         )
     }
+
+    // [T-time-hint-precision] Exposed for callers that gate a request-side clock
+    // note (kills the old hasTimeHint self-trigger on messages we stamped).
+    internal fun hasTimeHint(text: String): Boolean = TimeReminder.hasTimeHint(text)
+    internal fun carriesClockNote(text: String): Boolean = TimeReminder.carriesClockNote(text)
+    internal fun clockStamp(nowMs: Long): String = TimeReminder.stamp(nowMs)
 
     /**
      * [T-workspace-reminder] When the caller resolves the user's workspace
