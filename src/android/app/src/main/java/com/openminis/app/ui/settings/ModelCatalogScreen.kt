@@ -8,6 +8,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
@@ -18,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -110,6 +112,9 @@ fun ModelCatalogScreen(
     // it can do. It opens a preview sheet rather than writing straight away:
     // grouping rewrites routing, so the user sees the groups before they exist.
     var showGrouping by remember { mutableStateOf(false) }
+    // [T-model-catalog-delete-confirm] 左滑删除先弹确认：一个目录行可能代表多条渠道条目，
+    // 误触会级联清空分组绑定，不能无确认直接写 tombstone。
+    var pendingDelete by remember { mutableStateOf<com.openminis.app.routing.PublicModelChoice?>(null) }
     // [T-model-catalog-search] This page lists every model every channel
     // publishes — several hundred rows once a couple of providers are added, in
     // alphabetical order. The composer's picker already filters by name for the
@@ -193,6 +198,9 @@ fun ModelCatalogScreen(
                 }
                 // [T-model-catalog-swipe-delete] 模型行支持左滑删除：删除该行
                 // 背后的所有渠道条目（与单条 removeEntry 的级联规则一致）。
+                // key(model.id)：搜索/刷新后行顺序变化时，滑动展开状态与回调
+                // 不错配到别的行上。
+                key(model.id) {
                 com.openminis.app.ui.components.SwipeRowActions(
                     actions = listOf(
                         com.openminis.app.ui.components.SwipeRowAction(
@@ -200,9 +208,7 @@ fun ModelCatalogScreen(
                             icon = Icons.Filled.Delete,
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            onClick = {
-                                model.memberEntryIds.forEach { providerRepository.removeEntry(it) }
-                            },
+                            onClick = { pendingDelete = model },
                         ),
                     ),
                 ) {
@@ -222,6 +228,7 @@ fun ModelCatalogScreen(
                             { onModelClick(instanceId, entryId) }
                         },
                     )
+                }
                 }
             }
             if (visible.isEmpty()) {
@@ -273,6 +280,23 @@ fun ModelCatalogScreen(
                 }
             }
         }
+    }
+
+    pendingDelete?.let { doomed ->
+        com.openminis.app.ui.glass.GlassAlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.model_catalog_delete_title, doomed.displayLabel)) },
+            text = { Text(stringResource(R.string.model_catalog_delete_body, doomed.memberEntryIds.size)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    doomed.memberEntryIds.forEach { providerRepository.removeEntry(it) }
+                    pendingDelete = null
+                }) { Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
     }
 
     if (showGrouping) {

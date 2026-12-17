@@ -3112,6 +3112,8 @@
     <string name="model_catalog_title">模型</string>
     <string name="model_catalog_entry">全部模型</string>
     <string name="model_catalog_count">%1$d 个模型</string>
+    <string name="model_catalog_delete_title">删除“%1$s”？</string>
+    <string name="model_catalog_delete_body">会把这个模型行背后的 %2$d 个渠道条目一并删除，并从所有分组中移除。</string>
     <string name="model_catalog_footer">所有渠道的模型合并在这里，同名只出现一次。</string>
     <!-- [T-model-catalog-search] 模型列表上方的过滤框，列表长到需要时才显示。 -->
     <string name="model_catalog_search_hint">搜索模型</string>
@@ -3127,9 +3129,9 @@
     <!-- [T-model-catalog-auto-group] Models page wand. -->
     <string name="model_catalog_group_sheet_title">按能力分组</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->
-    <string name="model_catalog_group_sheet_subtitle">按模型自己声明的能力分组。一个模型可以同时进多组，每组单独选路由策略。</string>
+    <string name="model_catalog_group_sheet_subtitle">按模型自己声明的能力分组。每次都会覆盖上一次的自动分组；一个模型可以同时进多组。</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->
-    <string name="model_catalog_group_apply">创建 %1$d 组</string>
+    <string name="model_catalog_group_apply">重新分为 %1$d 组</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->
     <string name="model_catalog_group_done">完成 —— %1$d 个分组，%2$d 个条目。</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->

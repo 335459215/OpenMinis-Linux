@@ -3372,6 +3372,8 @@
     <string name="model_catalog_title">Models</string>
     <string name="model_catalog_entry">All models</string>
     <string name="model_catalog_count">%1$d models</string>
+    <string name="model_catalog_delete_title">Delete “%1$s”?</string>
+    <string name="model_catalog_delete_body">This removes all %2$d model entries behind this row from their channels and from every group.</string>
     <string name="model_catalog_footer">Every channel\'s models merged here. The same name appears once, whichever channel serves it.</string>
     <!-- [T-model-catalog-search] Filter field above the model rows, shown only once the list is long enough to need one. -->
     <string name="model_catalog_search_hint">Search models</string>
@@ -3387,9 +3389,9 @@
     <!-- [T-model-catalog-auto-group] Models page wand. -->
     <string name="model_catalog_group_sheet_title">Group by capability</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->
-    <string name="model_catalog_group_sheet_subtitle">Built from what each model declares it can read. A model can sit in more than one group; each group gets its own routing strategy.</string>
+    <string name="model_catalog_group_sheet_subtitle">Built from what each model declares it can read. Each run replaces the previous automatic groups; a model can sit in more than one group.</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->
-    <string name="model_catalog_group_apply">Create %1$d groups</string>
+    <string name="model_catalog_group_apply">Regroup into %1$d groups</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->
     <string name="model_catalog_group_done">Done — %1$d groups, %2$d entries.</string>
     <!-- [T-model-catalog-auto-group] Models page wand. -->

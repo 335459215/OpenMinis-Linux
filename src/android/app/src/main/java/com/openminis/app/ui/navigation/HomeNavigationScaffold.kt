@@ -196,7 +196,12 @@ internal fun HomeNavigationScaffold(
         ) { padding ->
             Row(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
                 if (activeTab != null && useRail) {
-                    GlassSurface(role = GlassRole.Clear, backdrop = backdrop) {
+                    // [T-nav-no-hairline] 与底栏一致：rail 也不画 0.5dp 白色描边。
+                    GlassSurface(
+                        role = GlassRole.Clear,
+                        backdrop = backdrop,
+                        border = BorderStroke(0.dp, Color.Transparent),
+                    ) {
                     NavigationRail(containerColor = Color.Transparent) {
                         HomeTab.entries.forEach { tab ->
                             NavigationRailItem(

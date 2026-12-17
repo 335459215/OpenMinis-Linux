@@ -81,12 +81,12 @@ object CatalogGrouping {
         }
 
     /**
-     * Write [proposals] into the provider config.
-     *
-     * A group with the same name absorbs the proposal's entries instead of
-     * creating a second one, so applying the wand twice is idempotent. The
-     * strategy is only overwritten on groups this feature owns (the auto
-     * prefix), never on a hand-made group that happens to share a name.
+     * Write [proposals] into the provider config, OVERWRITING the previous
+     * automatic grouping: every existing group whose name carries
+     * [AutoGroupPlanner.AUTO_PREFIX] is removed first, then the proposals are
+     * re-created from scratch (new group ids). Hand-made groups are never
+     * touched. Applying the wand twice therefore leaves exactly the groups of
+     * the latest run, never a union of old and new buckets.
      *
      * @return `groups written` to `entries grouped`, for the inline result line.
      */

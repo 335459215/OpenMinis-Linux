@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -128,7 +127,9 @@ internal fun ProviderInstanceRow(
         SettingsSwitch(
             checked = instance.isEnabled,
             onCheckedChange = { onToggleEnabled() },
-            modifier = Modifier.scale(0.82f),
+            // No scale(): SettingsSwitch already opts out of the 48dp
+            // minimum touch height, and scaling only shrank the drawn control
+            // below the M3 32dp visual spec.
         )
         Spacer(Modifier.width(2.dp))
         Icon(m3Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight), contentDescription = null,
