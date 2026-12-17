@@ -739,17 +739,17 @@ internal fun ThinkingBlock(
                         }
                         Text(
                             text = transState!!.text,
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                            lineHeight = 19.sp,
+                            lineHeight = 17.sp,
                         )
                     }
                 } else {
                     Text(
                         text = displayContent,
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-                        lineHeight = 19.sp,
+                        lineHeight = 17.sp,
                     )
                 }
             }

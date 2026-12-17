@@ -97,12 +97,12 @@ internal fun ChatTopRightSecondRow(viewModel: ChatViewModel) {
             Popup(
                 onDismissRequest = { open = false },
                 alignment = Alignment.TopEnd,
-                properties = PopupProperties(focusable = true),
+                properties = PopupProperties(focusable = true, usePlatformDefaultWidth = false),
             ) {
                 Column(
                     modifier = Modifier
-                        .padding(top = 4.dp)
-                        .widthIn(max = 320.dp)
+                        .padding(top = 4.dp, end = 8.dp)
+                        .widthIn(max = 248.dp)
                         .glassMaterial(GlassRole.Strong, RoundedCornerShape(12.dp), overlay = true)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),

@@ -63,7 +63,11 @@ fun MinisMenu(
     modifier: Modifier = Modifier,
     offset: DpOffset = DpOffset(0.dp, 0.dp),
     scrollState: ScrollState = rememberScrollState(),
-    properties: PopupProperties = PopupProperties(focusable = true),
+    // [T-menu-wrap-width] Popup defaults to the platform's screen-wide width
+    // (usePlatformDefaultWidth = true) — that made every menu in the app span
+    // edge to edge regardless of the width caps below. Measure the popup
+    // against its content instead so widthIn(max) actually applies.
+    properties: PopupProperties = PopupProperties(focusable = true, usePlatformDefaultWidth = false),
     // [T-android-menu-launcher-shadow] 20dp (was 14) — moved toward the Pixel
     // Launcher shortcut popup's plumper corner language the user asked us to
     // mirror (the launcher itself sits near 28dp, but that reads bloated on a
@@ -96,7 +100,10 @@ fun MinisMenu(
     } else {
         BorderStroke(0.5.dp, Color.Black.copy(alpha = 0.05f))
     },
-    minWidth: Dp = 200.dp,
+    minWidth: Dp = 176.dp,
+    // [T-menu-compact] Upper bound on the popup width; menus hug their
+    // content up to this cap instead of spanning the screen.
+    maxWidth: Dp = 248.dp,
     // T238: when true, anchor the menu's RIGHT edge to the anchor box's
     // right edge instead of Material3 DropdownMenu's default left-anchor
     // behaviour. Used by the user-message bubble menu so the popup tracks
@@ -179,9 +186,15 @@ fun MinisMenu(
                 // the 280dp cap, making short menus (the top-bar tools menu) look
                 // far too wide (T252's "blows out" symptom). 280dp stays as the
                 // upper bound so a very long localised item can't span the screen.
+                // [T-menu-width-cap-outer] widthIn MUST wrap the intrinsic-width
+                // modifier: the other order measured the intrinsic width under the
+                // Popup's screen-wide constraints (a fillMaxWidth child reports
+                // maxWidth), so the cap never applied and the menu spanned the
+                // whole screen. Outer cap -> inner intrinsic -> content-hugging
+                // menu clamped to [minWidth, max].
                 modifier = modifier
+                    .widthIn(min = minWidth, max = maxWidth)
                     .width(IntrinsicSize.Max)
-                    .widthIn(min = minWidth, max = 264.dp)
                     // Launcher-style soft halo — see the shadowElevation note.
                     .shadow(
                         elevation = shadowElevation,
@@ -198,10 +211,24 @@ fun MinisMenu(
                 // Mirrors DropdownMenu's content layout: a vertically-scrollable
                 // Column inside the surface (scrollState preserved from the old
                 // DropdownMenu branch so long menus still scroll).
-                Column(
-                    modifier = Modifier.verticalScroll(scrollState).padding(vertical = 6.dp),
-                    content = content,
-                )
+                // [T-menu-compact] M3 DropdownMenuItem hard-codes a 48dp
+                // min height (MenuKt.MenuListItemContainerHeight via
+                // sizeIn), so menus read screen-tall. Render the menu
+                // content at 0.88 density: every item, icon and 13sp label
+                // shrinks together (~42dp rows) and the popup reads compact
+                // without touching any of the ~110 DropdownMenuItem sites.
+                val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+                val compactDensity = androidx.compose.runtime.remember(baseDensity) {
+                    androidx.compose.ui.unit.Density(baseDensity.density * 0.88f, baseDensity.fontScale)
+                }
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides compactDensity,
+                ) {
+                    Column(
+                        modifier = Modifier.verticalScroll(scrollState).padding(vertical = 6.dp),
+                        content = content,
+                    )
+                }
             }
         }
     }

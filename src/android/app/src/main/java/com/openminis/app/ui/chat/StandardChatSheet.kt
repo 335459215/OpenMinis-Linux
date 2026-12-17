@@ -74,6 +74,8 @@ fun StandardChatSheet(
     heightFraction: Float = 0.9f,
     closeOnStart: Boolean = false,
     showExpandButton: Boolean = false,
+    // [T-sheet-width-compact] 可选：限制弹层最大宽度（默认沿用 Material 的 640dp 上限，手机上即满宽）。
+    sheetMaxWidth: androidx.compose.ui.unit.Dp = androidx.compose.material3.BottomSheetDefaults.SheetMaxWidth,
     content: @Composable () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -91,6 +93,7 @@ fun StandardChatSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetMaxWidth = sheetMaxWidth,
         containerColor = ChatColors.background,
         dragHandle = {
             CompactDragHandle(

@@ -12,19 +12,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
@@ -39,12 +35,10 @@ import com.openminis.app.ui.theme.IosRed
 @Composable
 internal fun ProviderInstanceRow(
     instance: ProviderInstance,
-    modelCount: Int,
     apiKey: String?,
     isConfigured: Boolean,
     needsReauth: Boolean = false,
-    pinned: Boolean,
-    onTogglePinned: () -> Unit,
+    onToggleEnabled: () -> Unit,
     onClick: () -> Unit,
     syncResult: ModelRefreshResult? = null,
     isLoading: Boolean = false,
@@ -66,7 +60,7 @@ internal fun ProviderInstanceRow(
             // dot, the waveform and the model row all line up.
             .padding(
                 horizontal = SectionDesign.RowHorizontalPadding,
-                vertical = 12.dp,
+                vertical = 6.dp,
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -130,33 +124,16 @@ internal fun ProviderInstanceRow(
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(top = 2.dp))
             }
-            if (modelCount > 0) {
-                Text(stringResource(R.string.provider_list_models_count, modelCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
-            }
         }
-        if (!instance.isEnabled) {
-            Text(stringResource(R.string.provider_list_disabled),
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh,
-                    RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 2.dp))
-            Spacer(Modifier.width(8.dp))
-        }
-        IconButton(onClick = onTogglePinned) {
-            Icon(
-                imageVector = if (pinned) Icons.Filled.Star else Icons.Filled.StarBorder,
-                contentDescription = stringResource(
-                    if (pinned) R.string.provider_unset_favorite else R.string.provider_set_favorite,
-                ),
-                tint = if (pinned) Color(0xFFFFCC00)
-                else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            )
-        }
+        SettingsSwitch(
+            checked = instance.isEnabled,
+            onCheckedChange = { onToggleEnabled() },
+            modifier = Modifier.scale(0.82f),
+        )
+        Spacer(Modifier.width(2.dp))
         Icon(m3Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight), contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-            modifier = Modifier.size(20.dp))
+            modifier = Modifier.size(18.dp))
     }
 }
 

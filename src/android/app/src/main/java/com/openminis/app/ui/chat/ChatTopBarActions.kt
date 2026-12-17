@@ -146,7 +146,8 @@ internal fun ChatTopBarActions(
                     }
                     MinisMenuDivider()
                 }
-                ChatMenuCategory(R.string.chat_menu_section_session, Icons.Default.Forum) { page = ChatActionPage.SESSION }
+                // [T-topbar-no-dup-session] 「会话」入口已由顶栏第一个按钮直接打开
+                // （点它就会把 page 置为 SESSION），这里的同名分类项是重复入口，去掉。
                 ChatMenuCategory(R.string.chat_menu_section_tools, Icons.Default.Build) { page = ChatActionPage.TOOLS }
                 ChatMenuCategory(R.string.chat_menu_section_settings, Icons.Default.Compress) { page = ChatActionPage.SETTINGS }
             } else {

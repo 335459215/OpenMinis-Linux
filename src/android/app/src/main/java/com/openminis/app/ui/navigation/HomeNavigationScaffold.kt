@@ -1,5 +1,6 @@
 package com.openminis.app.ui.navigation
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -156,6 +157,11 @@ internal fun HomeNavigationScaffold(
                         shape = RoundedCornerShape(24.dp),
                         role = GlassRole.Clear,
                         backdrop = backdrop,
+                        // [T-nav-no-hairline] 默认的 0.5dp 白色描边在浅色底上
+                        // 压缩成一条横线，正好落在四个图标下方（用户反馈的
+                        // 「导航栏图标下面的横线」）。导航条只用投影浮起，
+                        // 不要描边。
+                        border = BorderStroke(0.dp, Color.Transparent),
                         modifier = Modifier
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {

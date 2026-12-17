@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
@@ -189,22 +191,38 @@ fun ModelCatalogScreen(
                         ?.providerInstanceId
                         ?.let { instanceId -> instanceId to entryId }
                 }
-                SettingsRow(
-                    // [T-catalog-readable-name] `displayLabel`, not `label`: the
-                    // label is the routing identity and for a provider channel it
-                    // is the raw wire id, which is what this page used to print.
-                    // The id stays off the subtitle on purpose — "Thinking · Text ·
-                    // baidu/ernie-5.5-flash-preview:free" wraps on a phone, and the
-                    // detail page this row opens shows the id as its own field.
-                    title = model.displayLabel,
-                    subtitle = capabilityLine(model.model),
-                    showDivider = index != visible.lastIndex,
-                    // Two-line row: name + capability line.
-                    minHeight = 72.dp,
-                    onClick = target?.let { (instanceId, entryId) ->
-                        { onModelClick(instanceId, entryId) }
-                    },
-                )
+                // [T-model-catalog-swipe-delete] 模型行支持左滑删除：删除该行
+                // 背后的所有渠道条目（与单条 removeEntry 的级联规则一致）。
+                com.openminis.app.ui.components.SwipeRowActions(
+                    actions = listOf(
+                        com.openminis.app.ui.components.SwipeRowAction(
+                            label = stringResource(R.string.common_delete),
+                            icon = Icons.Filled.Delete,
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            onClick = {
+                                model.memberEntryIds.forEach { providerRepository.removeEntry(it) }
+                            },
+                        ),
+                    ),
+                ) {
+                    SettingsRow(
+                        // [T-catalog-readable-name] `displayLabel`, not `label`: the
+                        // label is the routing identity and for a provider channel it
+                        // is the raw wire id, which is what this page used to print.
+                        // The id stays off the subtitle on purpose — "Thinking · Text ·
+                        // baidu/ernie-5.5-flash-preview:free" wraps on a phone, and the
+                        // detail page this row opens shows the id as its own field.
+                        title = model.displayLabel,
+                        subtitle = capabilityLine(model.model),
+                        showDivider = index != visible.lastIndex,
+                        // Two-line row: name + capability line.
+                        minHeight = 72.dp,
+                        onClick = target?.let { (instanceId, entryId) ->
+                            { onModelClick(instanceId, entryId) }
+                        },
+                    )
+                }
             }
             if (visible.isEmpty()) {
                 // [T-model-catalog-search] An empty result is a state, not a

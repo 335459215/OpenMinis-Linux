@@ -61,16 +61,24 @@ fun CatalogGroupingSheet(
     var expanded by remember { mutableStateOf(emptySet<String>()) }
     var result by remember { mutableStateOf<Pair<Int, Int>?>(null) }
 
+    // [T-auto-group-sheet-compact] 弹层不铺满屏宽、内容整体收紧：最宽 340dp，
+    // 正文/行距统一 0.86 密度，一次能看到全部分组，不用滚动半屏。
+    val base = androidx.compose.ui.platform.LocalDensity.current
+    val compact = remember(base) {
+        androidx.compose.ui.unit.Density(base.density * 0.86f, base.fontScale)
+    }
     StandardChatSheet(
         title = stringResource(R.string.model_catalog_group_sheet_title),
         onDismiss = onDismiss,
-        heightFraction = 0.66f,
+        heightFraction = 0.56f,
+        sheetMaxWidth = 340.dp,
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides compact) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 16.dp),
         ) {
             Text(
                 text = stringResource(R.string.model_catalog_group_sheet_subtitle),
@@ -127,7 +135,8 @@ fun CatalogGroupingSheet(
             MinisTextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.common_cancel))
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(12.dp))
+        }
         }
     }
 }
@@ -149,7 +158,7 @@ private fun ProposalRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(onClick = onToggleExpand)
-                .padding(vertical = 12.dp),
+                .padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {

@@ -43,7 +43,7 @@
     "src/android/app/src/main/java/com/openminis/app/provider/DataLearnerParser.kt": 8,
     "src/android/app/src/main/java/com/openminis/app/provider/HttpRetryAfter.kt": 5,
     "src/android/app/src/main/java/com/openminis/app/provider/ModelAliasMatcher.kt": 46,
-    "src/android/app/src/main/java/com/openminis/app/provider/ModelCatalogGrouping.kt": 5,
+    "src/android/app/src/main/java/com/openminis/app/provider/ModelCatalogGrouping.kt": 10,
     "src/android/app/src/main/java/com/openminis/app/provider/openai/CodexFingerprint.kt": 7,
     "src/android/app/src/main/java/com/openminis/app/sandbox/AdaptiveExecutionGate.kt": 3,
     "src/android/app/src/main/java/com/openminis/app/sandbox/GuestAptScript.kt": 2,

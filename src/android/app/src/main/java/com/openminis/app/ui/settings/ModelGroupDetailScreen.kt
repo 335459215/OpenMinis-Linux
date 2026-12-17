@@ -479,21 +479,20 @@ fun ModelGroupDetailScreen(
                                     }
                                 },
                                 supportingContent = {
+                                    // [T-group-model-name-only] 分组里只显示模型名（+能力说明），
+                                    // 不显示它来自哪个渠道 —— 同一模型在多个渠道时看起来就
+                                    // 是同一行，不去重也会重复出现。
                                     if (providerDisabled) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(instanceLabel ?: "")
-                                            Text(
-                                                " · Provider disabled",
-                                                color = MaterialTheme.colorScheme.error,
-                                                style = MaterialTheme.typography.bodySmall,
-                                            )
-                                        }
+                                        Text(
+                                            "Provider disabled",
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
                                     } else {
                                         val bucket = memberBucketById[entryId]
                                         val caption = bucket?.let { ModelGroupBuckets.caption(it) }.orEmpty()
                                         val dup = bucket != null && bucket in duplicateBuckets
                                         Column {
-                                            Text(instanceLabel ?: "")
                                             if (caption.isNotEmpty()) {
                                                 Text(
                                                     text = stringResource(

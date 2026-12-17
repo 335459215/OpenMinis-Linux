@@ -35,8 +35,14 @@ internal fun ChatComposerInsertMenu(
 ) {
     if (!expanded) return
     fun select(action: () -> Unit) { onDismiss(); action() }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+    // [T-attach-sheet-compact] 加号弹层不再铺满屏宽：最宽 340dp，内容按 0.9 密度紧凑排。
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetMaxWidth = 340.dp) {
+        val base = androidx.compose.ui.platform.LocalDensity.current
+        val compact = androidx.compose.runtime.remember(base) {
+            androidx.compose.ui.unit.Density(base.density * 0.9f, base.fontScale)
+        }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides compact) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 16.dp)) {
             SettingsRow(
                 title = stringResource(R.string.chat_attach_take_photo),
                 icon = Icons.Outlined.CameraAlt,
@@ -74,6 +80,7 @@ internal fun ChatComposerInsertMenu(
                 showChevron = false,
                 showDivider = false,
             )
+        }
         }
     }
 }

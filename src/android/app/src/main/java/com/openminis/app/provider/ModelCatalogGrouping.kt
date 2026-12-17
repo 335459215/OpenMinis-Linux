@@ -47,11 +47,16 @@ object CatalogGrouping {
      * partition — a vision model is still a chat model.
      */
     private val BUCKETS = listOf(
-        Bucket("文本对话", { it.acceptsText }, RoutingStrategy.loadBalance),
+        Bucket("文本对话", { it.acceptsText && !it.isEmbeddingOnly }, RoutingStrategy.loadBalance),
+        Bucket("深度思考", { it.model.supportsReasoning == true }, RoutingStrategy.loadBalance),
         Bucket("读图与 OCR", { it.supportsImageInput }, RoutingStrategy.loadBalance),
         Bucket("读文档", { it.supportsPdfInput }, RoutingStrategy.fallback),
+        Bucket("视频理解", { it.supportsVideoInput }, RoutingStrategy.fallback),
         Bucket("语音输入", { it.supportsAudioInput }, RoutingStrategy.fallback),
         Bucket("图片生成", { it.generatesImages }, RoutingStrategy.fallback),
+        Bucket("语音合成", { it.generatesAudio }, RoutingStrategy.fallback),
+        Bucket("视频生成", { it.generatesVideo }, RoutingStrategy.fallback),
+        Bucket("向量嵌入", { it.isEmbeddingOnly }, RoutingStrategy.loadBalance),
     )
 
     /**
@@ -89,32 +94,24 @@ object CatalogGrouping {
         providerRepository: com.openminis.app.data.repository.ProviderRepository,
         proposals: List<CatalogGroupProposal>,
     ): Pair<Int, Int> {
+        // [T-auto-group-overwrite] 每次自动分组都覆盖上一次的结果：先删掉旧的
+        // 自动组（带 AUTO_PREFIX 的），再按本次提案重建；手工分组不动。
+        providerRepository.config.value.modelGroups
+            .filter { it.name.startsWith(AutoGroupPlanner.AUTO_PREFIX) }
+            .forEach { providerRepository.removeGroup(it.id) }
         var grouped = 0
         proposals.forEach { proposal ->
-            // The catalog already decided which entries belong to one row; taking
-            // its member list (rather than re-deriving one here) is what keeps a
-            // group's membership identical to what the picker shows.
             val entryIds = proposal.models
                 .flatMap { model -> model.memberEntryIds }
                 .distinct()
             if (entryIds.isEmpty()) return@forEach
-            val existing = providerRepository.config.value.modelGroups
-                .firstOrNull { it.name == proposal.label }
-            if (existing != null) {
-                val merged = (existing.memberEntryIds + entryIds).distinct()
-                existing.memberEntryIds.clear()
-                existing.memberEntryIds.addAll(merged)
-                existing.strategy = proposal.strategy
-                providerRepository.updateGroup(existing)
-            } else {
-                providerRepository.addGroup(
-                    ModelGroup(
-                        name = proposal.label,
-                        memberEntryIds = entryIds.toMutableList(),
-                        strategy = proposal.strategy,
-                    ),
-                )
-            }
+            providerRepository.addGroup(
+                ModelGroup(
+                    name = proposal.label,
+                    memberEntryIds = entryIds.toMutableList(),
+                    strategy = proposal.strategy,
+                ),
+            )
             grouped += entryIds.size
         }
         return proposals.size to grouped
@@ -143,3 +140,21 @@ private val PublicModelChoice.supportsAudioInput: Boolean
 /** The row as a whole declares image output. */
 private val PublicModelChoice.generatesImages: Boolean
     get() = model.outputModalities.orEmpty().any { it.equals("image", ignoreCase = true) }
+
+private val PublicModelChoice.supportsVideoInput: Boolean
+    get() = "video" in model.inputModalities.orEmpty()
+
+private val PublicModelChoice.generatesAudio: Boolean
+    get() = model.outputModalities.orEmpty().any { it.equals("audio", ignoreCase = true) }
+
+private val PublicModelChoice.generatesVideo: Boolean
+    get() = model.outputModalities.orEmpty().any { it.equals("video", ignoreCase = true) }
+
+/** Embedding-only models: declared output has no text, or the id says embed. */
+private val PublicModelChoice.isEmbeddingOnly: Boolean
+    get() {
+        val out = model.outputModalities.orEmpty().map { it.lowercase() }
+        if (out.isNotEmpty() && "text" !in out && out.none { it == "image" || it == "audio" || it == "video" }) return true
+        val n = (model.id + " " + model.displayName).lowercase()
+        return "embedding" in n || "embed-" in n || "-embed" in n
+    }

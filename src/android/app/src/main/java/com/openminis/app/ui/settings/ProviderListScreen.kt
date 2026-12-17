@@ -600,14 +600,12 @@ fun ProviderListScreen(
                                 ) {
                                     ProviderInstanceRow(
                                         instance = instance,
-                                        modelCount = snapshot.modelCount,
                                         apiKey = snapshot.apiKey,
                                         isConfigured = snapshot.isConfigured,
                                         needsReauth = snapshot.needsReauth,
                                         isLoading = !snapshot.loaded,
-                                        pinned = instance.pinned,
-                                        onTogglePinned = {
-                                            providerRepository.setInstancePinned(instance.id, !instance.pinned)
+                                        onToggleEnabled = {
+                                            providerRepository.updateInstance(instance.copy(isEnabled = !instance.isEnabled))
                                         },
                                         onClick = { onProviderClick(instance.id) },
                                         syncResult = syncMarks[instance.id],
