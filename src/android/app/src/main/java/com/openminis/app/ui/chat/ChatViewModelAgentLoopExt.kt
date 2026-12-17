@@ -537,12 +537,8 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                 refreshExternalHookPrompt(
                     effectiveAgentHistory().lastOrNull { it.role == LLMMessage.Role.USER }?.content.orEmpty()
                 )
-                val requestHistory = ToolIdNormalization.normalizeMessages(
-                    effectiveAgentHistory().let { history ->
-                        // [T-stall-resume] One-shot continuation note only.
-                        applyStallNudge(history, stallResumeContext)
-                    }
-                )
+                // [T-compaction-cascade] proactive compact → micro-prune（见 ChatHistoryMicroPrune）。
+                val requestHistory = ToolIdNormalization.normalizeMessages(prepareRequestHistory(stallResumeContext))
                 val firstEventTimeoutMs = routeFirstEventTimeoutMs(attemptAttribution, currentProvider)
                 // [T-stream-stall-watchdog] 2x first-event budget = stalled, not slow.
                 val streamIdleTimeoutMs = firstEventTimeoutMs * 2
@@ -915,6 +911,7 @@ internal suspend fun ChatViewModel.runAgentLoopBody(
                         (effective.cacheReadInputTokens ?: 0) + (effective.cacheCreationInputTokens ?: 0)
                     if (lastContextTokens > 0) {
                         _lastTurnContextTokens.value = lastContextTokens
+                        lastKnownContextUsage = activeSessionId to lastContextTokens.toLong() // [T-compaction-cascade]
                         // [T-token-usage-calibration] 用真实 usage 校准估算器。
                         val modelKey = currentModel?.id ?: ""
                         if (modelKey.isNotEmpty()) {
