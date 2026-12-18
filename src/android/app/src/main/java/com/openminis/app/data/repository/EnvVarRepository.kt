@@ -180,6 +180,81 @@ class EnvVarRepository(private val context: Context) {
         Log.i(TAG, "Env var $id isDisabled=$disabled")
     }
 
+    // -- Batch import (OpenMinis/OpenMinis#548, import-spec.md sections 7 and 9) --
+
+    enum class ConflictPolicy { SKIP, OVERWRITE }
+
+    /**
+     * One row to import. [note] null keeps the stored note on overwrite;
+     * [overwrite] null follows the batch's [ConflictPolicy].
+     */
+    data class ImportItem(
+        val key: String,
+        val value: String,
+        val note: String? = null,
+        val overwrite: Boolean? = null,
+    )
+
+    enum class ImportOutcome { ADDED, UPDATED, UNCHANGED, SKIPPED_EXISTING, INVALID_KEY, DUPLICATE_IN_BATCH }
+
+    data class ImportResult(val key: String, val outcome: ImportOutcome, val id: String? = null) {
+        val written: Boolean get() = outcome == ImportOutcome.ADDED || outcome == ImportOutcome.UPDATED
+    }
+
+    /**
+     * Writes a whole import in one pass: one metadata write for the batch,
+     * and a result for every item so the UI can say what failed.
+     *
+     * An existing name is overwritten in place - same id - so its disabled
+     * state, note (unless the item brings one) and identity survive;
+     * delete-and-recreate would lose all three. A disabled variable stays
+     * disabled. Within the batch the first item for a name wins.
+     */
+    fun importBatch(items: List<ImportItem>, policy: ConflictPolicy = ConflictPolicy.SKIP): List<ImportResult> {
+        ensureLoaded()
+        val seen = HashSet<String>()
+        val results = ArrayList<ImportResult>(items.size)
+        var list = _entries.value
+        for (item in items) {
+            val key = item.key.trim().uppercase()
+            if (!isValidKey(key) || key.length > 255) {
+                results += ImportResult(key, ImportOutcome.INVALID_KEY); continue
+            }
+            if (!seen.add(key)) {
+                results += ImportResult(key, ImportOutcome.DUPLICATE_IN_BATCH); continue
+            }
+            val value = sanitizeValue(item.value)
+            val current = list.firstOrNull { it.key.equals(key, ignoreCase = true) }
+            if (current == null) {
+                val entry = EnvVarEntry(key = key, note = item.note?.trim().orEmpty())
+                list = list + entry
+                encryptedPrefs.edit().putString(key, value).apply()
+                results += ImportResult(key, ImportOutcome.ADDED, entry.id)
+                continue
+            }
+            val newNote = item.note?.trim() ?: current.note
+            if (encryptedPrefs.getString(current.key, null) == value && newNote == current.note && current.key == key) {
+                results += ImportResult(key, ImportOutcome.UNCHANGED, current.id); continue
+            }
+            if (!(item.overwrite ?: (policy == ConflictPolicy.OVERWRITE))) {
+                results += ImportResult(key, ImportOutcome.SKIPPED_EXISTING, current.id); continue
+            }
+            if (current.key != key) {
+                encryptedPrefs.edit().remove(current.key).apply()
+            }
+            // `isDisabled` is carried over by copy(), as in update().
+            list = list.map { if (it.id == current.id) it.copy(key = key, note = newNote) else it }
+            encryptedPrefs.edit().putString(key, value).apply()
+            results += ImportResult(key, ImportOutcome.UPDATED, current.id)
+        }
+        if (results.any { it.written }) {
+            _entries.value = list
+            saveMetadata()
+        }
+        Log.i(TAG, "Imported env vars: " + ImportOutcome.values().joinToString { o -> "$o=${results.count { it.outcome == o }}" })
+        return results
+    }
+
     fun getValue(key: String): String? {
         ensureLoaded()
         return encryptedPrefs.getString(key, null)
