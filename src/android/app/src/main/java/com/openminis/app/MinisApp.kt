@@ -160,6 +160,8 @@ class MinisApp : Application(), ImageLoaderFactory {
         // dist-tag now, refresh it in the background at most once per 24h. A
         // network failure leaves the pinned fallback in place.
         com.openminis.app.auth.ClaudeCliVersion.init(this)
+        com.openminis.app.auth.CodexCliVersion.init(this)
+        appCoroutineScopes.io.launch { com.openminis.app.auth.CodexCliVersion.refreshIfStale(this@MinisApp) }
         appCoroutineScopes.io.launch {
             com.openminis.app.auth.ClaudeCliVersion.refreshIfStale(this@MinisApp)
         }

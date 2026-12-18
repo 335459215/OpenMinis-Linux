@@ -30,8 +30,8 @@ import java.util.UUID
  */
 object CodexFingerprint {
 
-    /** 与 OpenAIProvider.CODEX_CLIENT_VERSION 保持同源，避免两处漂移。 */
-    const val DEFAULT_VERSION = "0.169.0"
+    /** 与 OpenAIProvider.CODEX_CLIENT_VERSION 同源（CodexCliVersion 动态最新版）。 */
+    val DEFAULT_VERSION: String get() = com.openminis.app.auth.CodexCliVersion.version()
 
     /** 画像：originator 同时是 UA 前缀与 originator 头，真实客户端两者恒等。 */
     data class Profile(

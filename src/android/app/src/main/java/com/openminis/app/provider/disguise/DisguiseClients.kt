@@ -39,12 +39,7 @@ object DisguiseClients {
         family = DisguiseClient.Family.OPENAI,
     )
 
-    val CODEX_DESKTOP = DisguiseClient(
-        id = "codex-desktop",
-        displayName = "Codex Desktop",
-        subtitle = "Codex Desktop · desktop app",
-        family = DisguiseClient.Family.OPENAI,
-    )
+    /** [T-disguise-gpt-codex-cli-only] GPT 只保留 Codex CLI；旧 "codex-desktop" 绑定在 canonicalId 归并到 CLI。 */
 
     val CLAUDE_CODE = DisguiseClient(
         id = "claude-code",
@@ -56,13 +51,12 @@ object DisguiseClients {
     /** 多选抽屉按这个顺序展示。 */
     val ALL: List<DisguiseClient> = listOf(
         CODEX_CLI,
-        CODEX_DESKTOP,
         CLAUDE_CODE,
     )
 
     /** 旧 CLI 配置归并到当前 CLI；移除或未知身份不再接受，也不能恢复绑定。 */
     fun canonicalId(id: String?): String? = when (id) {
-        "codex-cli-rs" -> CODEX_CLI.id
+        "codex-cli-rs", "codex-desktop" -> CODEX_CLI.id
         else -> ALL.firstOrNull { it.id == id }?.id
     }
 
@@ -78,7 +72,6 @@ object DisguiseClients {
      */
     fun codexProfileFor(clientId: String?): CodexFingerprint.Profile? = when (canonicalId(clientId)) {
         CODEX_CLI.id -> CodexFingerprint.CLI_MACOS_ARM64
-        CODEX_DESKTOP.id -> CodexFingerprint.DESKTOP_MACOS_ARM64
         else -> null
     }
 }

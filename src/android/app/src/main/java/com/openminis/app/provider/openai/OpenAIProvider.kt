@@ -194,17 +194,8 @@ class OpenAIProvider private constructor(
     )
 
     companion object {
-        /**
-         * [T-android-thinking-level-arch] Codex OAuth client version advertised
-         * in the Version / User-Agent headers. Bumped 0.142.3 → 0.144.1 to
-         * match the CLIProxyAPI/sub2api upstream (fixes a gpt-5.6-luna 404 seen
-         * on the older client). Shared constant so future bumps touch one place.
-         *
-         * [port-upstream-1.16] Non-private: the quota store's Codex usage query
-         * (quota/QuotaStore.extraHeaders) must send the same client version the
-         * chat path advertises, or the usage endpoint sees a different client.
-         */
-        const val CODEX_CLIENT_VERSION = "0.144.1"
+        /** [T-codex-cli-version] Codex CLI version, shared by UA/Version headers and QuotaStore; tracks npm latest. */
+        val CODEX_CLIENT_VERSION: String get() = com.openminis.app.auth.CodexCliVersion.version()
 
         /**
          * Factory for OAuth-bearer OpenAI-compatible providers that aren't

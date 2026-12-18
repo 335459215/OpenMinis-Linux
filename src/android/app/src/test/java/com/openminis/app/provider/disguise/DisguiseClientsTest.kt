@@ -8,9 +8,9 @@ import org.junit.Test
 
 class DisguiseClientsTest {
     @Test
-    fun `available clients are exactly CLI Desktop and Claude Code in display order`() {
+    fun `available clients are Codex CLI and Claude Code in display order`() {
         assertEquals(
-            listOf("codex-cli", "codex-desktop", "claude-code"),
+            listOf("codex-cli", "claude-code"),
             DisguiseClients.ALL.map { it.id },
         )
     }
@@ -35,7 +35,8 @@ class DisguiseClientsTest {
     @Test
     fun `CLI and Desktop retain distinct profiles while Claude never becomes Codex`() {
         assertSame(CodexFingerprint.CLI_MACOS_ARM64, DisguiseClients.codexProfileFor("codex-cli"))
-        assertSame(CodexFingerprint.DESKTOP_MACOS_ARM64, DisguiseClients.codexProfileFor("codex-desktop"))
+        assertNull(DisguiseClients.codexProfileFor("codex-desktop"))
+        assertSame(DisguiseClients.CODEX_CLI, DisguiseClients.byId("codex-desktop"))
         assertSame(DisguiseClients.CLAUDE_CODE, DisguiseClients.byId("claude-code"))
         assertEquals(DisguiseClient.Family.ANTHROPIC, DisguiseClients.familyOf("claude-code"))
         assertNull(DisguiseClients.codexProfileFor("claude-code"))
