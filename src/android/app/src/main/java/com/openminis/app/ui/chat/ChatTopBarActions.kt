@@ -25,6 +25,9 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material.icons.filled.Language
@@ -37,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -159,6 +163,44 @@ internal fun ChatTopBarActions(
                 MinisMenuDivider()
             }
             if (page == ChatActionPage.SESSION) {
+                // [T-send-mode-in-first-button] 发送方式（排队 / 插话 / 自动）原本是
+                // 输入框行上的一个独立图标，用户要求放回顶栏第一个按钮（权限/会话）
+                // 的菜单里：它和权限一样是「本会话的行为」开关。点一行循环切换。
+                val ctx = LocalContext.current
+                val sendMode by com.openminis.app.data.ChatSendModePrefs.modeFlow.collectAsStateWithLifecycle()
+                val sendLabel = when (sendMode) {
+                    com.openminis.app.data.ChatSendModePrefs.MODE_INTERRUPT -> R.string.chat_send_interrupt
+                    com.openminis.app.data.ChatSendModePrefs.MODE_AUTO -> R.string.chat_send_auto
+                    else -> R.string.chat_send_queue
+                }
+                val sendNext = when (sendMode) {
+                    com.openminis.app.data.ChatSendModePrefs.MODE_QUEUE -> com.openminis.app.data.ChatSendModePrefs.MODE_INTERRUPT
+                    com.openminis.app.data.ChatSendModePrefs.MODE_INTERRUPT -> com.openminis.app.data.ChatSendModePrefs.MODE_AUTO
+                    else -> com.openminis.app.data.ChatSendModePrefs.MODE_QUEUE
+                }
+                DropdownMenuItem(
+                    text = {
+                        Text(stringResource(R.string.chat_send_mode) + " · " + stringResource(sendLabel), fontSize = 13.sp)
+                    },
+                    onClick = { com.openminis.app.data.ChatSendModePrefs.setMode(ctx, sendNext) },
+                    leadingIcon = {
+                        Icon(
+                            when (sendMode) {
+                                com.openminis.app.data.ChatSendModePrefs.MODE_INTERRUPT -> Icons.Outlined.Bolt
+                                com.openminis.app.data.ChatSendModePrefs.MODE_AUTO -> Icons.Outlined.AutoAwesome
+                                else -> Icons.AutoMirrored.Outlined.PlaylistAdd
+                            },
+                            contentDescription = null,
+                        )
+                    },
+                    trailingIcon = {
+                        Icon(
+                            m3Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
                 // [P0-6] 会话段：本会话的行为开关。
                 // [#31] Four-tier tool gate. The row shows the
                 // current tier and cycles on tap:

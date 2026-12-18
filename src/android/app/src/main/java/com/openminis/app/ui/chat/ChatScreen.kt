@@ -1947,9 +1947,6 @@ fun ChatScreen(
                     // [T-topbar-four-icons] 而且只放四个：权限 / 清单 / 团队 / 更多。
                     // 发送模式也是图标，但它是「这一句怎么发」的一次性选择，跟上面
                     // 四件事常驻状态不同 —— 效果图里它不在顶栏，在输入框里。这里让它
-                    // 继续留在顶栏（见 ChatTopBarActions 的 ChatSendModeControl），
-                    // 因为下面那条 composer 改动还不能一次到位：把发送模式搬到输入框
-                    // 会撞上 composerContextGlow / Move-to 胶囊的定位。
                     // 清单与团队通过 middleActions 插进同一行，不再另起一行。
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ChatTopBarActions(
@@ -4862,11 +4859,6 @@ fun ChatScreen(
                             },
                             onVoiceLanguage = { showLangSheet = true },
                         )
-                        // [T-topbar-four-icons] 发送模式从顶栏搬到这里：它答的是
-                        // 「这一句要不要排队」，和「+ 附件」「麦克风」同属输入框
-                        // 的一次性动作，不是常驻状态。留在顶栏时它是第五个 48dp
-                        // 按钮，把标题挤到零宽。
-                        ChatSendModeControl()
                         if (showExpandedEditor) {
                             LongTextEditorDialog(
                                 text = inputText,

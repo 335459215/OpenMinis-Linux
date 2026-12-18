@@ -152,7 +152,14 @@ fun Modifier.glassMaterial(
     val saturationBoost = remember {
         ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.06f) })
     }
-    return Modifier
+    // [T-glass-keeps-receiver] `Modifier.glassMaterial()` used to return a
+    // FRESH chain (Modifier.shadow…), silently dropping every modifier the
+    // caller had already chained to its left — `.widthIn(max = 248.dp)` on
+    // the task drawer, `.widthIn(...).width(IntrinsicSize.Max)` on MinisMenu,
+    // `.padding(...)` on sheets. The menu/drawer then filled the Popup's
+    // max constraint, i.e. the full screen width: the "弹出层跟页面一样长"
+    // report. Start from `this` so the caller's chain survives.
+    return this
         .shadow(
             elevation = contact,
             shape = shape,

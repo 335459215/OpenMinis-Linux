@@ -136,7 +136,7 @@
     "src/android/app/src/main/java/com/openminis/app/service/ToolOverlayController.kt": 1003,
     "src/android/app/src/main/java/com/openminis/app/speech/SystemSpeechRecognitionEngine.kt": 1098,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatFlatItems.kt": 1106,
-    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatScreen.kt": 5488,
+    "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatScreen.kt": 5480,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatToolDetailUI.kt": 1469,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatViewModel.kt": 4749,
     "src/android/app/src/main/java/com/openminis/app/ui/chat/ChatViewModelAgentLoopExt.kt": 1897,
