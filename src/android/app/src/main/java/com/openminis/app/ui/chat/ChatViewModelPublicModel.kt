@@ -1,7 +1,52 @@
 package com.openminis.app.ui.chat
 
+import com.openminis.app.data.model.ModelEntry
 import com.openminis.app.routing.ModelFacade
 import com.openminis.app.routing.ModelFacadeRuntime
+
+/**
+ * [T-public-model-entry-resolve] `_activeEntryId` is overloaded: a group pick
+ * stores a real entry id (`<uuid>/<model>`), but picking a public model stores
+ * either its `representativeEntryId` OR the `public-model:<id>` sentinel (when
+ * the merged row has no single representative entry). Every consumer that
+ * looked the value up with `modelEntries.find { it.id == id }` therefore got
+ * null on a public-model session — the sub-agent resolver then fell through to
+ * "No model available for sub-agent", and thinking ceiling / context window /
+ * attribution silently degraded to defaults.
+ *
+ * Resolve the sentinel through the facade catalog (representative entry, or
+ * the first member entry of the merged row) so all callers see a real entry.
+ */
+internal fun ChatViewModel.resolveActiveEntryId(): String? = resolveActiveEntryIdFrom(
+    raw = _activeEntryId.value,
+    catalog = ModelFacadeRuntime.get(context, providerRepository).catalog.value.models,
+    liveEntryIds = providerRepository.config.value.modelEntries.map { it.id }.toSet(),
+)
+
+/**
+ * Pure resolver behind [resolveActiveEntryId] — pinned by a JVM test.
+ * Returns [raw] unchanged unless it is a `public-model:` sentinel; resolves
+ * the sentinel to a representative entry id, then to the first still-live
+ * member entry id, else null.
+ */
+internal fun resolveActiveEntryIdFrom(
+    raw: String?,
+    catalog: List<com.openminis.app.routing.PublicModelChoice>,
+    liveEntryIds: Set<String>,
+): String? {
+    if (raw == null) return null
+    if (!raw.startsWith(ModelFacade.ENTRY_PREFIX)) return raw
+    val publicId = raw.removePrefix(ModelFacade.ENTRY_PREFIX)
+    val choice = catalog.find { it.id == publicId } ?: return null
+    val preferred = choice.representativeEntryId?.takeIf { it in liveEntryIds }
+    return preferred ?: choice.memberEntryIds.firstOrNull { it in liveEntryIds }
+}
+
+/** [T-public-model-entry-resolve] Entry behind the current model selection, or null. */
+internal fun ChatViewModel.resolveActiveEntry(): ModelEntry? {
+    val id = resolveActiveEntryId() ?: return null
+    return providerRepository.config.value.modelEntries.find { it.id == id }
+}
 
 /** Selecting a public model fixes the model route; the runtime chooses its independent channel/account. */
 fun ChatViewModel.selectPublicModel(publicModelId: String) {

@@ -1596,9 +1596,7 @@ class ChatViewModel(
      */
     internal fun currentModelSnapshot(): com.openminis.app.data.model.ModelAttributionSnapshot? {
         val model = currentModel ?: return null
-        val entry = _activeEntryId.value?.let { id ->
-            providerRepository.config.value.modelEntries.find { it.id == id }
-        }
+        val entry = resolveActiveEntry()
         val instance = entry?.let { providerRepository.instance(it.providerInstanceId) }
         return com.openminis.app.data.model.ModelAttributionSnapshot(
             modelId = model.id,
@@ -2415,9 +2413,7 @@ class ChatViewModel(
             // /thinking row) disappeared until the user picked a group. Ask
             // the SESSION's bound entry directly — capability is a property
             // of the model, never of the group.
-            val entry = _activeEntryId.value?.let { id ->
-                providerRepository.config.value.modelEntries.find { it.id == id }
-            }
+            val entry = resolveActiveEntry()
             if (entry != null) return entry.model.supportsReasoning != false
             return false
         }
@@ -2434,9 +2430,7 @@ class ChatViewModel(
     // there — same promotion #372 applied when toggleThinking moved out.
     internal val currentModelMaxThinkingLevel: ThinkingLevel
         get() {
-            val entry = _activeEntryId.value?.let { id ->
-                providerRepository.config.value.modelEntries.find { it.id == id }
-            }
+            val entry = resolveActiveEntry()
             if (entry != null) {
                 return forcedThinkingCeiling(entry) // [OpenMinis#311]
             }
@@ -2495,8 +2489,7 @@ class ChatViewModel(
      */
     internal fun effectiveContextWindowTokens(): Int? {
         val config = providerRepository.config.value
-        val liveModel = _activeEntryId.value
-            ?.let { id -> config.modelEntries.find { it.id == id }?.model }
+        val liveModel = resolveActiveEntry()?.model
             ?: currentModel
         val window = liveModel?.contextWindowTokens ?: return null
         val groupLimit = _selectedGroupId.value

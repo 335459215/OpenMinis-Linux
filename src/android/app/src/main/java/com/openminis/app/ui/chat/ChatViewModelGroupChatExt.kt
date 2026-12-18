@@ -50,7 +50,7 @@ internal suspend fun ChatViewModel.runGroupChat(provider: LLMProvider, closing: 
     if (!closing && userText.isBlank()) return
 
     val config = providerRepository.config.value
-    val mainEntry = _activeEntryId.value?.let { id -> config.modelEntries.find { it.id == id } }
+    val mainEntry = resolveActiveEntry()
     val hostName = (mainEntry?.model?.displayName ?: currentModel?.displayName ?: "Host") +
         " · " + context.getString(com.openminis.app.R.string.group_chat_host_suffix)
     val hostSnapshot = snapshotFor(mainEntry)
@@ -312,7 +312,7 @@ private data class GroupMember(
 
 private fun ChatViewModel.idleGroupProvider(): LLMProvider? {
     val config = providerRepository.config.value
-    val entry = _activeEntryId.value?.let { id -> config.modelEntries.find { it.id == id } }
+    val entry = resolveActiveEntry()
         ?: config.modelEntries.firstOrNull()
     return entry?.let { providerForModelEntry(it) }
 }
@@ -685,9 +685,7 @@ internal suspend fun ChatViewModel.persistGroupUtterance(
 private fun ChatViewModel.snapshotFor(entry: ModelEntry?): ModelAttributionSnapshot? {
     val model = entry?.model ?: currentModel ?: return null
     val instance = entry?.let { providerRepository.instance(it.providerInstanceId) }
-        ?: _activeEntryId.value?.let { id ->
-            providerRepository.config.value.modelEntries.find { it.id == id }
-        }?.let { providerRepository.instance(it.providerInstanceId) }
+        ?: resolveActiveEntry()?.let { providerRepository.instance(it.providerInstanceId) }
     return ModelAttributionSnapshot(
         modelId = model.id,
         displayName = model.displayName,

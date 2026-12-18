@@ -83,9 +83,7 @@ internal fun ChatViewModel.buildSystemPromptWithSections(
     // has no personality body, identitySection() returns the identity
     // sentence with its original single trailing space — the full
     // assembled prompt then matches the pre-SOUL prompt byte-for-byte.
-    val providerInstanceId = _activeEntryId.value?.let { id ->
-        providerRepository.config.value.modelEntries.find { it.id == id }?.providerInstanceId
-    }
+    val providerInstanceId = resolveActiveEntry()?.providerInstanceId
     // WorldBook used to be concatenated into the identity section, i.e. at the
     // very HEAD of the system prompt. It is keyword-triggered per turn
     // (WorldBook.injection returns "" unless an entry matches the recent

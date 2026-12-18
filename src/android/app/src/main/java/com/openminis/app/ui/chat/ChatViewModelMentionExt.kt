@@ -173,7 +173,7 @@ internal fun ChatViewModel.selectGroupMention(
 internal fun ChatViewModel.currentGroupMentions(): List<GroupChat.MentionCandidate> {
     val config = providerRepository.config.value
     val entries = config.modelEntries
-    val hostEntry = _activeEntryId.value?.let { id -> entries.find { it.id == id } }
+    val hostEntry = resolveActiveEntry()
     val hostModel = hostEntry?.model ?: currentModel
     val hostName = hostModel?.displayName?.trim().orEmpty()
     val hostModelId = hostModel?.id?.trim().orEmpty()

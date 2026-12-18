@@ -111,7 +111,7 @@ internal suspend fun ChatViewModel.runOneSubAgentInner(
         // depth setting — one index for both the model pick and the depth read.
         val resolution = SubAgentModelResolver.resolve(
             config = config,
-            mainEntryId = _activeEntryId.value,
+            mainEntryId = resolveActiveEntryId(),
             storedSlots = multiAgentSettings.selectedModelEntryIds.value,
             maxConcurrent = multiAgentSettings.maxConcurrent.value,
             requested = requested,

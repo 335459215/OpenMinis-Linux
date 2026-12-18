@@ -207,9 +207,7 @@ internal fun ChatViewModel.persistThinkingOverride(level: ThinkingLevel) {
         }
         // [T-thinking-three-faces-unified] Clamp to the group model's ceiling
         // (force lift included).
-        val activeEntry = _activeEntryId.value?.let { id ->
-            providerRepository.config.value.modelEntries.find { it.id == id }
-        } ?: return
+        val activeEntry = resolveActiveEntry() ?: return
         val clampedLevel = clampThinkingToCeiling(
             level,
             forcedThinkingCeiling(activeEntry),

@@ -140,7 +140,7 @@ private fun ChatViewModel.supervisorBaseTools(entry: ModelEntry): List<AgentTool
 
 /** Supervisor seat: the session model, or null when it has no usable provider. */
 internal fun ChatViewModel.resolveSupervisorEntry(): ModelEntry? =
-    _activeEntryId.value?.let { id -> providerRepository.config.value.modelEntries.find { it.id == id } }
+    resolveActiveEntry()
 
 /**
  * Worker seat: the dedicated worker model slot when set, else the session

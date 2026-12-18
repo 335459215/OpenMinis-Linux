@@ -11,9 +11,7 @@ import com.openminis.app.provider.effectiveMaxThinkingLevel
  * rises — see scripts/ci/check_architecture_policy.py).
  */
 internal fun ChatViewModel.activeProviderInstanceId(): String? =
-    _activeEntryId.value?.let { id ->
-        providerRepository.config.value.modelEntries.find { it.id == id }?.providerInstanceId
-    }
+    resolveActiveEntry()?.providerInstanceId
 
 internal fun ChatViewModel.activeProviderInstanceLabel(): String? =
     activeProviderInstanceId()?.let { iid ->
