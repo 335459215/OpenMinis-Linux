@@ -48,7 +48,7 @@ internal fun uiTools(deps: McpToolDeps): List<McpToolSpec> = listOf(
 private fun uiRead(deps: McpToolDeps): McpServerCore.CallResult {
     val command = """
         if [ -x /usr/local/bin/android-a11y-cli ]; then
-          android-a11y-cli read-screen 2>&1 | head -c 6000 || true
+          android-a11y-cli ui dump --compact 2>&1 | head -c 6000 || true
         else
           echo "android-a11y-cli not available in sandbox"
         fi
@@ -82,21 +82,21 @@ private fun uiAction(
         "tap" -> {
             val (v, err) = coordArgs(arguments, "x", "y")
             if (err != null) return McpToolShared.error("Error: $err")
-            "android-a11y-cli tap ${McpToolShared.shellEscape(v[0])} ${McpToolShared.shellEscape(v[1])}"
+            "android-a11y-cli tap xy ${McpToolShared.shellEscape(v[0])} ${McpToolShared.shellEscape(v[1])}"
         }
         "long_press" -> {
             val (v, err) = coordArgs(arguments, "x", "y")
             if (err != null) return McpToolShared.error("Error: $err")
-            "android-a11y-cli long-press ${McpToolShared.shellEscape(v[0])} ${McpToolShared.shellEscape(v[1])}"
+            "android-a11y-cli tap xy ${McpToolShared.shellEscape(v[0])} ${McpToolShared.shellEscape(v[1])} --long"
         }
         "type" -> {
             val textVal = arguments.optString("text", "")
-            "android-a11y-cli type ${McpToolShared.shellEscape(textVal)}"
+            "android-a11y-cli input text ${McpToolShared.shellEscape(textVal)}"
         }
         "swipe" -> {
             val (v, err) = coordArgs(arguments, "x", "y", "x2", "y2")
             if (err != null) return McpToolShared.error("Error: $err")
-            "android-a11y-cli swipe ${McpToolShared.shellEscape(v[0])} ${McpToolShared.shellEscape(v[1])} " +
+            "android-a11y-cli gesture swipe ${McpToolShared.shellEscape(v[0])} ${McpToolShared.shellEscape(v[1])} " +
                 "${McpToolShared.shellEscape(v[2])} ${McpToolShared.shellEscape(v[3])}"
         }
         "scroll" -> {
@@ -106,9 +106,14 @@ private fun uiAction(
                     "Error: invalid direction '$direction'. Allowed: ${McpToolShared.SCROLL_DIRECTIONS.joinToString(", ")}",
                 )
             }
-            "android-a11y-cli scroll ${McpToolShared.shellEscape(direction)}"
+            when (direction) {
+                "down" -> "android-a11y-cli gesture swipe 540 1700 540 700"
+                "up" -> "android-a11y-cli gesture swipe 540 700 540 1700"
+                "left" -> "android-a11y-cli gesture swipe 900 1200 200 1200"
+                else -> "android-a11y-cli gesture swipe 200 1200 900 1200"
+            }
         }
-        "back" -> "android-a11y-cli back"
+        "back" -> "android-a11y-cli input key BACK"
         "open_app" -> {
             val pkg = arguments.optString("package_name", "")
             "android-shizuku-cli launch ${McpToolShared.shellEscape(pkg)}"

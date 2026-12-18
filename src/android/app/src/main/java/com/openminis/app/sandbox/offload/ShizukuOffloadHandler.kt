@@ -41,7 +41,7 @@ import org.json.JSONObject
 class ShizukuOffloadHandler(private val context: Context) : NativeOffloadHandler {
 
     override fun handle(request: NativeOffloadRequest): NativeOffloadResult {
-        val argv = request.argv.drop(1)
+        val argv = ShizukuCmdCompat.normalize(request.argv.drop(1))
         // Top-level help / version short-circuits — no Shizuku dependency.
         if (argv.isEmpty() || argv[0] == "--help" || argv[0] == "-h" || argv[0] == "help") {
             return ok(HELP)

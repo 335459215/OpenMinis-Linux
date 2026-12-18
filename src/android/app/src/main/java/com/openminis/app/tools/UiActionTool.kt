@@ -105,16 +105,23 @@ object UiActionTool {
         )
 
         val cmd: String = when (action) {
-            "tap" -> coords("x", "y")?.let { "android-a11y-cli tap $it${windowFlag(obj)}" } ?: return invalidArgs
-            "long_press" -> coords("x", "y")?.let { "android-a11y-cli long-press $it${windowFlag(obj)}" } ?: return invalidArgs
-            "swipe" -> coords("x", "y", "x2", "y2")?.let { "android-a11y-cli swipe $it${windowFlag(obj)}" } ?: return invalidArgs
-            "type" -> "android-a11y-cli type " + shQuote(obj.optString("text"))
+            // [T-a11y-cli-syntax-fix] The handler only accepts `tap xy <x> <y>`,
+            // `gesture swipe <x1> <y1> <x2> <y2>` and `input key BACK` — the old
+            // `tap x y` / `swipe …` / `long-press …` forms were rejected with
+            // "unknown action"/"unknown subcommand" on every call.
+            "tap" -> coords("x", "y")?.let { "android-a11y-cli tap xy $it${windowFlag(obj)}" } ?: return invalidArgs
+            "long_press" -> coords("x", "y")?.let { "android-a11y-cli tap xy $it --long${windowFlag(obj)}" } ?: return invalidArgs
+            "swipe" -> coords("x", "y", "x2", "y2")?.let { "android-a11y-cli gesture swipe $it${windowFlag(obj)}" } ?: return invalidArgs
+            "type" -> "android-a11y-cli input text " + shQuote(obj.optString("text"))
             "scroll" -> {
                 val direction = obj.optString("direction", "down").lowercase()
                 if (direction !in SCROLL_DIRECTIONS) return invalidArgs
-                "android-a11y-cli scroll $direction${windowFlag(obj)}"
+                // scroll only exists as `scroll node <id>` / `scroll xy <x> <y>`;
+                // a bare direction was rejected. Swipe across the screen centre
+                // (window size from `ui info`? fixed fallback 1080x2400) instead.
+                "android-a11y-cli gesture swipe ${scrollSwipe(direction)}${windowFlag(obj)}"
             }
-            "back" -> "android-a11y-cli back"
+            "back" -> "android-a11y-cli input key BACK"
             "open_app" -> "android-shizuku-cli launch " + shQuote(obj.optString("package_name"))
             "open_url" -> "android-open " + shQuote(obj.optString("url"))
             else -> return ToolExecutionResult(
@@ -175,4 +182,12 @@ object UiActionTool {
      */
     private const val GUEST_LANE_ID = "a11y-ui-tools"
     private const val GUEST_TIMEOUT_MS = 30_000L
+    /** Screen-centre swipe for a scroll direction; long enough to fling one screen. */
+    private fun scrollSwipe(direction: String): String = when (direction) {
+        "down" -> "540 1700 540 700"
+        "up" -> "540 700 540 1700"
+        "left" -> "900 1200 200 1200"
+        else -> "200 1200 900 1200"
+    }
+
 }

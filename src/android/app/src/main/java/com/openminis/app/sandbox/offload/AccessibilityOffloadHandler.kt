@@ -104,7 +104,7 @@ First-run: enable "Minis Ultra" under Settings → Accessibility, then `service 
 
     override fun handle(request: NativeOffloadRequest): NativeOffloadResult {
         val args = OffloadArgs(
-            request.argv.drop(1),
+            A11yCliCompat.normalize(request.argv.drop(1), context),
             booleanFlags = setOf(
                 "help", "h", "long", "double", "clear", "append",
                 "annotate", "compact", "inline", "b",

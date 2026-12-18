@@ -46,9 +46,38 @@ object UiReadTool {
         // "no accessibility service" and "dump failed" indistinguishable from a
         // real (empty) screen, so the GUI loop's read-again-to-verify treated
         // dead reads as observations. The CLI's exit status now decides.
+        // [T-a11y-cli-read-screen-fix] `read-screen` was never a handler
+        // subcommand (the handler only has ui dump/find/info/node/screenshot),
+        // so ui_read always returned "unknown subcommand 'read-screen'". Dump
+        // the compact tree and fold it into one bounded text block: one line
+        // per node with id, text/desc, and centre — what the model actually
+        // needs to decide the next tap.
         val script = """
             if [ -x /usr/local/bin/android-a11y-cli ]; then
-              android-a11y-cli read-screen 2>&1 | head -c $cap
+              android-a11y-cli ui dump --compact 2>&1 | python3 -c '
+import sys, json
+raw = sys.stdin.read()
+i = raw.find("{")
+if i > 0: raw = raw[i:]
+try:
+    d = json.loads(raw)
+    if not d.get("ok"):
+        print(json.dumps(d, ensure_ascii=False)); sys.exit(0)
+    data = d["data"]; nodes = data.get("nodes", [])
+    print("observation_id=%s window_token=%s count=%s" % (data.get("observation_id",""), data.get("window_token",""), len(nodes)))
+    for n in nodes:
+        t = (n.get("text") or "").replace("\n", " ")
+        cd = (n.get("contentDesc") or "").replace("\n", " ")
+        c = n.get("center") or {}
+        parts = [n.get("nodeId","")]
+        if t: parts.append("text=" + t)
+        if cd: parts.append("desc=" + cd)
+        if n.get("clickable"): parts.append("click")
+        parts.append("(%s,%s)" % (c.get("x",""), c.get("y","")))
+        print(" ".join(parts))
+except Exception as e:
+    print("ui dump failed: %s :: %s" % (e, raw[:500]))
+'
             else
               echo "android-a11y-cli not available in sandbox; use su_exec to reach host tools"
               exit 127
