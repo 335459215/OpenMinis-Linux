@@ -473,10 +473,10 @@ fun ProviderListScreen(
             // stable, so unpinned rows keep their persisted `sortOrder` and
             // pinned rows keep theirs; a pin outranks a drag, which is what a
             // pin is for, and the drag is still persisted underneath.
-            val orderedInstances = remember(
-                instances.map { it.id }.toSet(),
-                instances.filter { it.pinned }.map { it.id }.toSet(),
-            ) {
+            // [T-provider-toggle-refresh] key on the whole list: keying only on
+            // ids left localOrder holding stale ProviderInstance objects after an
+            // isEnabled/pin change, so the card switch froze until a re-enter.
+            val orderedInstances = remember(instances) {
                 instances.sortedByDescending { it.pinned }
             }
             // [T-provider-list-module-marker] A module channel is not a
@@ -533,7 +533,7 @@ fun ProviderListScreen(
                 // [T-provider-list-flat] The drag spans the WHOLE list, so the
                 // committed order is reorderInstances(all ids) — the repository
                 // keeps unmentioned ids in place, and nothing is unmentioned.
-                var localOrder by remember(orderedInstances.map { it.id }) {
+                var localOrder by remember(orderedInstances) {
                     mutableStateOf(orderedInstances)
                 }
                 ReorderableColumn(

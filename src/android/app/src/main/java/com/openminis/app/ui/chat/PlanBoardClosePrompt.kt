@@ -150,7 +150,18 @@ internal suspend fun ChatViewModel.nudgePlanBoardCloseFor(
         goalActive = goalForClose?.let { PlanBoardClosePrompt.goalActive(it.status) } ?: false,
         nudgesUsed = nudgesUsed,
         maxNudges = PlanBoardClosePrompt.DEFAULT_MAX_NUDGES,
-    ) ?: return PlanBoardCloseResult.NONE
+    ) ?: return nudgeTeamInvokeFor(
+        isFinalTurn = true,
+        sessionId = goalSessionId,
+        allToolBlocks = allToolBlocks,
+        turnStartBlockIndex = turnStartBlockIndex,
+        allToolInputs = allToolInputs,
+        lastUsage = lastUsage,
+        turnReasoningContent = turnReasoningContent,
+        turnThinkingLevel = turnThinkingLevel,
+        accumulatedText = accumulatedText,
+        activeRun = activeRun,
+    )
 
     val turnParts = buildTurnParts(allToolBlocks, turnStartBlockIndex, allToolInputs)
     val blockMeta = allToolBlocks.filter { it.kind == "tool_use" }.associateBy { it.id }

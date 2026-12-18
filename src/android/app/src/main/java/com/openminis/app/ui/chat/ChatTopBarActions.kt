@@ -266,7 +266,8 @@ internal fun ChatTopBarActions(
                                 SessionPermissionMode.ASK -> stringResource(R.string.chat_menu_perm_ask)
                                 SessionPermissionMode.SAFE_AUTO -> stringResource(R.string.chat_menu_perm_safe_auto)
                                 SessionPermissionMode.YOLO -> stringResource(R.string.chat_menu_perm_yoyo)
-                            }
+                            },
+                            fontSize = 13.sp,
                         )
                     },
                     onClick = { viewModel.setSessionPermissionMode(sessionPerm.next()) },
