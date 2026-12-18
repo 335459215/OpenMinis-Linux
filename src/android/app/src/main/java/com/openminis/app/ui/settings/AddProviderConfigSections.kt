@@ -107,6 +107,9 @@ internal fun ColumnScope.ApiKeyConfigSection(
     }
     // OpenAI API Format: false = Chat Completions, true = Responses API
     var useResponsesAPI by remember { mutableStateOf(false) }
+    // [T-fingerprint-on-add] 官方客户端指纹开关直接放在添加页（用户要求），
+    // OpenAI 兼容渠道默认开启 Codex CLI 伪装（中转站按 x-codex-app-version 放行）。
+    var codexFingerprint by remember { mutableStateOf(providerType == ProviderType.openAI) }
     val keyFocusRequester = remember { FocusRequester() }  // [T-android-vendor-presets] vendor-chip focus target
 
     // ── Credential ──────────────────────────────────────────────────────
@@ -239,6 +242,19 @@ internal fun ColumnScope.ApiKeyConfigSection(
         }
     }
 
+    // ── Client fingerprint (OpenAI-compatible first) ────────────────────
+    if (providerType == ProviderType.openAI) {
+        SettingsSection {
+            SettingsSwitchRow(
+                title = stringResource(R.string.provider_detail_codex_fingerprint),
+                helpText = stringResource(R.string.provider_detail_codex_fingerprint_footer),
+                checked = codexFingerprint,
+                onCheckedChange = { codexFingerprint = it },
+                showDivider = false,
+            )
+        }
+    }
+
     // ── API Format (OpenAI only) ────────────────────────────────────────
     if (providerType == ProviderType.openAI) {
         SettingsSection(
@@ -318,6 +334,7 @@ internal fun ColumnScope.ApiKeyConfigSection(
                 // has to go in at construction — it cannot be filled in later
                 // without an UPDATE of the row that was just inserted.
                 customUserAgent = customParams.userAgent.trim().ifEmpty { null },
+                codexClientFingerprint = providerType == ProviderType.openAI && codexFingerprint,
             )
             // [OpenMinis#306] False = cold-start placeholder; key/refresh/nav must not run.
             // The helper saves the key only on success and refreshes on IO.
