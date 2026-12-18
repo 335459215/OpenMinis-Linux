@@ -162,6 +162,9 @@ internal fun HomeNavigationScaffold(
                         // 「导航栏图标下面的横线」）。导航条只用投影浮起，
                         // 不要描边。
                         border = BorderStroke(0.dp, Color.Transparent),
+                        // [T-nav-no-haze-seam] 不走 Haze 模糊：模糊层在图标下方
+                        // 画出一条横贯的 1px 亮线（blurEnabled=false 时消失）。
+                        blur = false,
                         modifier = Modifier
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
@@ -201,6 +204,7 @@ internal fun HomeNavigationScaffold(
                         role = GlassRole.Clear,
                         backdrop = backdrop,
                         border = BorderStroke(0.dp, Color.Transparent),
+                        blur = false,
                     ) {
                     NavigationRail(containerColor = Color.Transparent) {
                         HomeTab.entries.forEach { tab ->

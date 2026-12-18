@@ -38,9 +38,14 @@ fun GlassSurface(
     overlay: Boolean = false,
     border: BorderStroke? = null,
     tintColor: Color? = null,
+    // [T-nav-no-haze-seam] 底部导航胶囊的 Haze 模糊在 y≈1346 处画出一条
+    // 横贯整条导航栏的 1px 亮线（+4/255 白叠，被选中 pill 盖住；关闭
+    // 「降低透明度」→ blurEnabled=false 时消失，实锤是 Haze 模糊层伪影，
+    // 不是描边）。导航栏不需要模糊，关掉走纯半透明叠色即可。
+    blur: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier.glassMaterial(role, shape, backdrop, overlay, border, tintColor)) {
+    Box(modifier.glassMaterial(role, shape, backdrop, overlay, border, tintColor, blur)) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) { content() }
     }
 }
@@ -53,6 +58,7 @@ fun Modifier.glassMaterial(
     overlay: Boolean = false,
     border: BorderStroke? = null,
     tintColor: Color? = null,
+    blur: Boolean = true,
 ): Modifier {
     val environment = LocalGlassEnvironment.current
     val scheme = MaterialTheme.colorScheme
@@ -132,6 +138,12 @@ fun Modifier.glassMaterial(
     val material = when {
         overlay -> Modifier.background(
             tintColor ?: if (dark) scheme.surfaceContainerHigh else Color.White,
+        )
+        // [T-nav-no-haze-seam] 不走模糊时用接近实心的半透明叠色（0.76/0.78），
+        // 只比 Clear 模糊版略实一点：仍透出页面底色/滚动内容轮廓，但不会被
+        // Haze 模糊层那条横贯亮线污染。
+        !blur -> Modifier.background(
+            (tintColor ?: base).copy(alpha = if (tintColor != null) tintColor.alpha else if (dark) 0.78f else 0.76f),
         )
         source != null -> Modifier.hazeEffect(state = source.state, style = style)
         else -> Modifier.background(fallback)

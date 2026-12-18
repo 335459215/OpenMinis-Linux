@@ -83,6 +83,9 @@ internal fun ChatTopBarActions(
     // 权限是状态、中间是抽屉、最右是全部动作，这是效果图的顺序。把它们交给
     // 这里插进同一行，顶栏就只有一个 Row，五个图标不会各占一行。
     middleActions: @Composable () -> Unit = {},
+    // [T-first-button-agent-runtime] 用户要求「智能体运行时」整块设置放进
+    // 会话第一个按钮（权限/会话菜单）：点开直接跳 AgentRuntimeSettingsScreen。
+    onOpenAgentRuntime: () -> Unit = {},
 ) {
     // [P0-6] High-frequency entries promoted out of the "..."
     // menu into direct icons when the bar has room (≥600dp —
@@ -202,6 +205,56 @@ internal fun ChatTopBarActions(
                     },
                 )
                 // [P0-6] 会话段：本会话的行为开关。
+                // [T-first-button-agent-runtime] 用户要求把「智能体运行时」
+                // 整块和「团队调用模式」放进第一个按钮菜单（和发送方式同层）。
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.settings_section_agent_runtime), fontSize = 13.sp) },
+                    onClick = {
+                        showChatMenu.value = false
+                        onOpenAgentRuntime()
+                    },
+                    leadingIcon = { Icon(m3Icon(Icons.Default.Psychology), contentDescription = null) },
+                    trailingIcon = {
+                        Icon(
+                            m3Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
+                // [T-first-button-team-invoke] 团队调用模式（高效 / 节省）：与
+                // MultiAgentSettingsScreen 里的同一个 SegmentedButton 语义，点了
+                // 循环切换。读的是 MinisApp.multiAgentSettingsRepository.teamInvokeMode。
+                val teamRepo = (LocalContext.current.applicationContext as com.openminis.app.MinisApp).multiAgentSettingsRepository
+                val teamMode by teamRepo.teamInvokeMode.collectAsStateWithLifecycle()
+                val savingMode = com.openminis.app.data.repository.MultiAgentSettings.normalizeInvokeMode(teamMode) ==
+                    com.openminis.app.data.repository.MultiAgentSettings.INVOKE_MODE_SAVING
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(R.string.settings_multi_agent_invoke_mode) + " · " +
+                                stringResource(
+                                    if (savingMode) R.string.settings_multi_agent_mode_saving
+                                    else R.string.settings_multi_agent_mode_efficient,
+                                ),
+                            fontSize = 13.sp,
+                        )
+                    },
+                    onClick = {
+                        teamRepo.setTeamInvokeMode(
+                            if (savingMode) com.openminis.app.data.repository.MultiAgentSettings.INVOKE_MODE_EFFICIENT
+                            else com.openminis.app.data.repository.MultiAgentSettings.INVOKE_MODE_SAVING,
+                        )
+                    },
+                    leadingIcon = { Icon(m3Icon(Icons.Default.Psychology), contentDescription = null) },
+                    trailingIcon = {
+                        Icon(
+                            m3Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    },
+                )
                 // [#31] Four-tier tool gate. The row shows the
                 // current tier and cycles on tap:
                 // ASK → SAFE_AUTO → YOLO → OFF → ASK.

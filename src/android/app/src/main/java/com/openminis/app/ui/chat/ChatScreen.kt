@@ -249,7 +249,7 @@ fun ChatScreen(
     /** [T-android-modelpicker-group-edit] Navigate to the Model Groups
      *  management screen — wired to the "Edit" button on the model picker's
      *  Model Groups section header. */
-    onModelGroupsClick: () -> Unit = {},
+    onModelGroupsClick: () -> Unit = {}, onOpenAgentRuntime: () -> Unit = {}, // [T-first-button-agent-runtime]
 ) {
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -1963,7 +1963,7 @@ fun ChatScreen(
                             onShowEnhancedCacheDialog = { showEnhancedCacheDialog = true },
                             onOpenTerminal = onOpenTerminal,
                             onBrowseChatFiles = onBrowseChatFiles,
-                            onOpenGitPanel = onOpenGitPanel,
+                            onOpenGitPanel = onOpenGitPanel, onOpenAgentRuntime = onOpenAgentRuntime,
                             middleActions = { ChatTopRightSecondRow(viewModel) },
                         )
                     }

@@ -943,7 +943,7 @@ fun ChatSplitScaffoldRoute(
                     FilePreviewHolder.currentItem = item
                     navController.safeNavigate(Routes.filePreview(item.file.absolutePath))
                 },
-                onModelGroupsClick = { navController.safeNavigate(Routes.MODEL_GROUPS) },
+                onModelGroupsClick = { navController.safeNavigate(Routes.MODEL_GROUPS) }, onOpenAgentRuntime = { navController.safeNavigate(Routes.AGENT_RUNTIME) },
             )
         }
     }
