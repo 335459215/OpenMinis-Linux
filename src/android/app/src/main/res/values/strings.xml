@@ -900,6 +900,12 @@
          T127 battery_opt_* / rom_autostart_* keys. -->
     <string name="common_back">Back</string>
     <string name="common_cancel">Cancel</string>
+    <string name="provider_models_pick_title">Choose models to add</string>
+    <string name="provider_models_pick_empty">No new models to add</string>
+    <string name="provider_models_selected_count">%1$d selected</string>
+    <string name="provider_models_added_count">Added %1$d models</string>
+    <string name="provider_models_none_selected">No models selected — list unchanged</string>
+    <string name="provider_models_no_new">No new models (vendor list matches current models)</string>
     <string name="common_delete">Delete</string>
     <string name="common_save">Save</string>
     <string name="common_edit">Edit</string>

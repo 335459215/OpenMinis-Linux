@@ -4,10 +4,7 @@ import com.openminis.app.ui.theme.IosGreen
 import com.openminis.app.ui.theme.IosRed
 
 import androidx.compose.foundation.ExperimentalFoundationApi
-import com.openminis.app.ui.chat.ModelBrandIcon
-import com.openminis.app.ui.chat.ModelBrandResolver
 import androidx.compose.foundation.background
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,8 +53,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.openminis.app.data.model.ProviderType
-import com.openminis.app.data.repository.ModelRefreshResult
-import com.openminis.app.data.repository.ProviderRefreshMarks
 import com.openminis.app.data.repository.ProviderRepository
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.ui.components.MinisAlertDialog
@@ -89,12 +84,10 @@ fun ProviderDetailScreen(
     // T143: long-press → confirm delete on a model entry. Built-ins (entry.isCustom == false) skip the gesture — the repo re-creates them from
     // ProviderType.builtInModels on next refresh anyway ("Built-in entries
     // can't be deleted — set isHidden=true instead").
-    var entryToDelete by remember { mutableStateOf<com.openminis.app.data.model.ModelEntry?>(null) }
     // [T-android-model-row-hide-action] Id of the entry whose long-press menu is
     // open. Keyed by id rather than holding the ModelEntry so the menu re-reads
     // the CURRENT entry after a hide toggle — holding a stale copy would leave
     // the item labelled "Hide" right after hiding it.
-    var menuEntryId by remember { mutableStateOf<String?>(null) }
     var deleted by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(instanceId, deleted, instance == null) {
@@ -121,10 +114,8 @@ fun ProviderDetailScreen(
     var customUserAgent by remember { mutableStateOf(instance.customUserAgent ?: "") }
 
     val entries = providerRepository.entriesFor(instanceId)
-    var isRefreshing by remember { mutableStateOf(false) }
 
     val exportContext = androidx.compose.ui.platform.LocalContext.current
-    var refreshNote by remember { mutableStateOf(ProviderRefreshMarks.get(exportContext, instance.id)) }
 
     SettingsScaffold(
         title = instance.label,
@@ -217,14 +208,8 @@ fun ProviderDetailScreen(
                                 // re-reading the async-written prefs on recomposition.
                                 storedKey = editKeyValue
                                 AppLogger.info(TAG, "Saved API key for ${instance.id}")
-                                // [T-models-credential-swap] A different key may see
-                                // a different model set — re-fetch now (non-force:
-                                // the new key's disk cache misses and goes to the
-                                // network; a failure keeps the current list).
-                                scope.launch {
-                                    val inst = providerRepository.instance(instanceId) ?: return@launch
-                                    providerRepository.refreshModels(inst)
-                                }
+                                // [T-model-pick-after-refresh] 换 key 后不再自动全量刷新，
+                                // 让用户在「刷新模型」里勾选要添加的模型。
                             }
                             isEditingKey = false
                             editKeyValue = ""
@@ -570,214 +555,14 @@ fun ProviderDetailScreen(
         // ─── Thinking Rules [T-android-thinking-rules-phase2 §3] ─────
         ThinkingRulesSection(instance = instance, providerRepository = providerRepository)
 
-        // ─── Models ─────────────────────────────────────────────────
-        SettingsSection(
-            header = stringResource(R.string.provider_detail_models_count_header, entries.size),
-        ) {
-            // Refresh action sits as the first row, mirroring the iOS
-            // tap-to-refresh affordance in the section header area.
-            SettingsRow(
-                title = stringResource(if (isRefreshing) R.string.provider_detail_refreshing else R.string.provider_detail_refresh_models),
-                subtitle = refreshNote?.let { note ->
-                    // [port-upstream-1.16] Distinct wording per outcome: a
-                    // vendor success says SYNCED (was: the same "unchanged"
-                    // mark as PRESERVED, so a real refresh read as a no-op);
-                    // a failed/empty vendor list that reseeded built-ins says
-                    // BUILTIN — the list came back, not from the endpoint.
-                    stringResource(when (note) {
-                        ModelRefreshResult.NO_KEY -> R.string.provider_sync_mark_nokey
-                        ModelRefreshResult.PRESERVED -> R.string.provider_sync_mark_unchanged
-                        ModelRefreshResult.FAILURE -> R.string.provider_sync_mark_failed
-                        ModelRefreshResult.NOT_FOUND -> R.string.provider_sync_mark_not_found
-                        ModelRefreshResult.CONNECTION_FAILED -> R.string.provider_sync_mark_connection
-                        ModelRefreshResult.INVALID_RESPONSE -> R.string.provider_sync_mark_invalid
-                        ModelRefreshResult.SUCCESS_API -> R.string.provider_sync_mark_synced
-                        ModelRefreshResult.SUCCESS_BUILTIN -> R.string.provider_sync_mark_builtin
-                    })
-                },
-                onClick = if (isRefreshing) {
-                    null
-                } else {
-                    {
-                        isRefreshing = true
-                        scope.launch {
-                            try {
-                                val result = providerRepository.refreshModels(instance, forceRefresh = true)
-                                ProviderRefreshMarks.record(exportContext, instance.id, result)
-                                refreshNote = ProviderRefreshMarks.get(exportContext, instance.id)
-                                AppLogger.info(TAG, "Refreshed models for ${instance.id}: $result")
-                            } finally {
-                                isRefreshing = false
-                            }
-                        }
-                    }
-                },
-                showChevron = false,
-                trailing = {
-                    Icon(
-                        m3Icon(Icons.Default.Refresh),
-                        contentDescription = stringResource(R.string.provider_detail_refresh_models),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                },
-                showDivider = true, // [T-dead-condition] always shown — separates header from entries/empty state
-            )
-
-            entries.forEachIndexed { idx, entry ->
-                // Drive both tap and long-press from a Box wrapper so we
-                // don't have to expand SettingsRow's signature.
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // [T-android-hidden-model-visual-state] Dim hidden
-                        // entries so the list visually distinguishes them from
-                        // active models — the " • Hidden" subtitle suffix alone
-                        // wasn't enough for users to tell them apart. alpha is
-                        // visual-only, so the row stays tappable to re-show the
-                        // model from its detail screen.
-                        .then(if (entry.isHidden) Modifier.alpha(0.45f) else Modifier)
-                        .combinedClickable(
-                            onClick = { onModelEntryClick(entry.id) },
-                            // [T-android-model-row-hide-action] Long-press opens a
-                            // menu (hide/delete) instead of straight delete:
-                            // hiding was reachable only via the detail screen
-                            // (five steps vs iOS's one tap). A menu, not a
-                            // trailing icon — that slot is a fixed 72dp badge
-                            // area keeping the chevron column aligned.
-                            onLongClick = { menuEntryId = entry.id },
-                        ),
-                ) {
-                    // [T-android-model-capability-output-tags] (XIN msg 38847) The
-                    // list previously read INPUT modalities only, so a generator
-                    // like gpt-image-2 (image_output) or an audio_output model
-                    // showed no capability badge at all. Surface both directions —
-                    // input badges muted, output badges tinted with a
-                    // "generate"-style glyph so they read distinctly. Mirrors iOS #669.
-                    val inputModalities = entry.model.inputModalities.orEmpty()
-                    val outputModalities = entry.model.outputModalities.orEmpty()
-                    val hasBadge = inputModalities.any { it in modalityIconKeys } ||
-                        outputModalities.any { it in modalityOutputIconKeys }
-                    // [T-usage-topbar-brand-icon] Vendor logo ahead of the model
-                    // name, resolved by keyword scoring over id + displayName
-                    // (the instance type is a relay, not a brand).
-                    val brandSlug = remember(entry.model.id, entry.model.displayName) {
-                        ModelBrandResolver.resolve(entry.model.id, entry.model.displayName)
-                    }
-                    SettingsRow(
-                        title = entry.model.displayName,
-                        subtitle = buildString {
-                            append(entry.model.id)
-                            if (entry.isHidden) append(" • Hidden")
-                        },
-                        leading = if (brandSlug != null) {
-                            {
-                                ModelBrandIcon(slug = brandSlug, sizeDp = 24.dp)
-                            }
-                        } else null,
-                        // onClick = null so SettingsRow doesn't add a second
-                        // clickable that would swallow the long-press. The
-                        // wrapping Box owns both gestures.
-                        onClick = null,
-                        showChevron = true,
-                        showDivider = idx != entries.lastIndex,
-                        // [T-android-settings-ui-md3] #8 two-line row (name + id)
-                        // uses the MD3 double-line height (72dp).
-                        minHeight = 72.dp,
-                        // #9 The capability-icon area has a FIXED width so the
-                        // trailing chevron lands at the same x on every row,
-                        // regardless of how many badges (0–4) a model has —
-                        // previously the chevron slid left/right per row and the
-                        // column looked ragged. Icons right-align within the slot.
-                        trailing = {
-                            Box(
-                                modifier = Modifier.width(72.dp),
-                                contentAlignment = Alignment.CenterEnd,
-                            ) {
-                                if (hasBadge) {
-                                    ModalityIconsRow(inputModalities, outputModalities)
-                                }
-                            }
-                        },
-                    )
-
-                    // [T-android-model-row-hide-action] Row context menu. Anchored
-                    // inside the row's Box so it opens over the entry the user
-                    // pressed. Delete stays custom-only, matching the previous
-                    // long-press behaviour and the repo's constraint.
-                    DropdownMenu(
-                        expanded = menuEntryId == entry.id,
-                        onDismissRequest = { menuEntryId = null },
-                    ) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (entry.isHidden) R.string.provider_detail_show_model
-                                        else R.string.provider_detail_hide_model,
-                                    ),
-                                )
-                            },
-                            leadingIcon = {
-                                Icon(
-                                    if (entry.isHidden) Icons.Filled.Visibility
-                                    else Icons.Filled.VisibilityOff,
-                                    contentDescription = null,
-                                )
-                            },
-                            onClick = {
-                                menuEntryId = null
-                                // Write straight through — no Save step. This is
-                                // the whole point of the affordance, and it
-                                // mirrors iOS, whose eye button calls
-                                // store.updateEntry immediately.
-                                providerRepository.updateEntry(entry.copy(isHidden = !entry.isHidden))
-                                AppLogger.info(
-                                    TAG,
-                                    "Model entry ${entry.id} (${entry.model.displayName}) " +
-                                        "isHidden ${entry.isHidden} -> ${!entry.isHidden}",
-                                )
-                            },
-                        )
-                        run {
-                            // 删除对所有模型开放；仓库对非自定义条目写墓碑，刷新不复活。
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        stringResource(R.string.common_delete),
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        m3Icon(Icons.Filled.Delete),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                },
-                                onClick = {
-                                    menuEntryId = null
-                                    entryToDelete = entry
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Pure-action rows render as standalone buttons — no Section/Card wrap.
-        // Match iOS visual: button sits on the page background with horizontal
-        // gutter padding only. The 20dp top padding mirrors SettingsSection's
-        // top spacing so the rhythm against the cards above stays consistent.
-        MinisOutlinedButton(
-            onClick = onAddCustomModel,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = 20.dp),
-        ) {
-            Text(stringResource(R.string.provider_detail_add_custom_model))
-        }
+        // ─── Models [T-model-pick-after-refresh] (extracted to ProviderDetailModelsSection) ─────
+        ProviderDetailModelsSection(
+            instance = instance,
+            entries = entries,
+            providerRepository = providerRepository,
+            onModelEntryClick = onModelEntryClick,
+            onAddCustomModel = onAddCustomModel,
+        )
 
         // [T-android-delete-provider-button-height] The "Delete provider" button
         // uses the same default 48dp MinisButtonHeight as "Add custom model"
@@ -819,18 +604,4 @@ fun ProviderDetailScreen(
     // T143: per-entry delete confirmation. removeEntry also strips the entry
     // from any modelGroups it belongs to (see ProviderRepository L304-306),
     // so the StateFlow update propagates the row removal everywhere.
-    entryToDelete?.let { e ->
-        MinisAlertDialog(
-            onDismissRequest = { entryToDelete = null },
-            title = stringResource(R.string.provider_detail_delete_model),
-            text = stringResource(R.string.provider_detail_delete_model_confirm, e.model.displayName),
-            confirmText = stringResource(R.string.common_delete),
-            isDestructive = true,
-            onConfirm = {
-                providerRepository.removeEntry(e.id)
-                AppLogger.info(TAG, "Deleted model entry ${e.id} (${e.model.displayName})")
-                entryToDelete = null
-            },
-        )
-    }
 }

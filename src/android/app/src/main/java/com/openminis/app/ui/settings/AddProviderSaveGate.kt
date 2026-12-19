@@ -10,8 +10,6 @@ import androidx.compose.ui.unit.dp
 import com.openminis.app.data.model.ProviderInstance
 import com.openminis.app.data.repository.ProviderRepository
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 /**
  * [OpenMinis#306] Save-gate for the three add-provider flows.
@@ -34,9 +32,8 @@ internal fun ProviderRepository.addInstanceFromUi(
 ): String? {
     if (!addInstance(instance)) return ADD_PROVIDER_CONFIG_LOADING
     credential()
-    // [OpenMinis#306] refreshModels mutates config once the config is loaded;
-    // never start it from the Main-immediate rememberCoroutineScope dispatcher.
-    scope.launch(Dispatchers.IO) { refreshModels(instance) }
+    // [T-model-pick-after-refresh] 不再自动 refreshModels —— 那会把厂商全部模型
+    // 一次性写入。用户在「服务商详情 → 刷新模型」里勾选要添加的模型。
     onAdded()
     return null
 }

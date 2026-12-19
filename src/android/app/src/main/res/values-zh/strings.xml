@@ -813,6 +813,12 @@
     <string name="terminal_clear">清屏</string>
     <string name="common_back">返回</string>
     <string name="common_cancel">取消</string>
+    <string name="provider_models_pick_title">选择要添加的模型</string>
+    <string name="provider_models_pick_empty">没有可添加的新模型</string>
+    <string name="provider_models_selected_count">已选 %1$d 个</string>
+    <string name="provider_models_added_count">已添加 %1$d 个模型</string>
+    <string name="provider_models_none_selected">未选择任何模型，模型列表未改动</string>
+    <string name="provider_models_no_new">没有新模型可添加（厂商列表与现有模型一致）</string>
     <string name="common_delete">删除</string>
     <string name="common_save">保存</string>
     <string name="common_edit">编辑</string>
