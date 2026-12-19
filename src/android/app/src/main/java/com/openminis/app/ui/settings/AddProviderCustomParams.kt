@@ -95,6 +95,11 @@ internal fun ColumnScope.AddProviderCustomParamsSection(
     SettingsSection(
         footer = stringResource(R.string.add_provider_custom_params_footer),
     ) {
+        // [T-compact-input-fields] The collapsed header text and the expanded
+        // fields used to sit flush against the card edge (0dp inset) while every
+        // sibling section indents 16dp. Wrap the whole block in SettingsCardBlock
+        // so the header and both fields line up with the rest of the form.
+        SettingsCardBlock {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -162,6 +167,7 @@ internal fun ColumnScope.AddProviderCustomParamsSection(
                     placeholder = stringResource(R.string.provider_detail_custom_user_agent_placeholder),
                 )
             }
+        }
         }
     }
 }

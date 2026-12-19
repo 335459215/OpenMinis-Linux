@@ -414,11 +414,11 @@ fun ProviderDetailScreen(
         // endpoint and for OAuth instances, which need no disguise.
         // [T-no-echo-header] Same shape as the Azure switch above: one row, so
         // the header was a second copy of the row title. Footer rides on the row.
-        if (instance.supportsCodexClientFingerprint) {
+        if (instance.supportsCodexClientFingerprint || instance.supportsCliClientFingerprint) {
             SettingsSection {
                 SettingsSwitchRow(
-                    title = stringResource(R.string.provider_detail_codex_fingerprint),
-                    helpText = stringResource(R.string.provider_detail_codex_fingerprint_footer),
+                    title = stringResource(cliFingerprintTitle(instance.providerType)),
+                    helpText = stringResource(cliFingerprintFooter(instance.providerType)),
                     checked = instance.codexClientFingerprint,
                     onCheckedChange = { on ->
                         providerRepository.updateInstance(instance.copy(codexClientFingerprint = on))

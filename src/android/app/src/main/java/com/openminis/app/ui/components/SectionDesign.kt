@@ -79,7 +79,15 @@ object SectionDesign {
      *  so an input field lines up with the toggle/value rows around it instead
      *  of reading as the old ~44/24dp mix. Kept separate from [RowMinHeight] so
      *  dropdowns / plain rows that intentionally sit tighter are unaffected. */
-    val TextFieldMinHeight = 56.dp
+    val TextFieldMinHeight = 48.dp
+
+    /**
+     * [T-compact-input-fields] Vertical padding inside a text field (top +
+     * bottom each). Was RowVerticalPadding (10dp) while the field was 56dp;
+     * the add-provider form read as oversized, so the field drops to 48dp
+     * with a tighter 8dp inset. Row padding is untouched.
+     */
+    val TextFieldVerticalPadding = 8.dp
 
     /** Horizontal padding inside the card (from card-inner-edge to row content). */
     val RowHorizontalPadding = 16.dp

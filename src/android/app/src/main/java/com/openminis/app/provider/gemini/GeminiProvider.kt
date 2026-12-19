@@ -64,6 +64,13 @@ class GeminiProvider(
 ) : LLMProvider {
     override val name = "Google"
 
+    /**
+     * [T-cli-fingerprint-all-providers] 是否以 Gemini CLI 官方客户端身份出站。
+     * 由 ProviderFactory 从实例的 codexClientFingerprint 列赋值（API-key 实例的
+     * 添加页/详情页开关）。false 时两条请求路径的字节与改前一致。
+     */
+    var geminiCliFingerprintEnabled: Boolean = false
+
     /** `?key=` in API-key mode; bare URL in OAuth mode (token goes in the header). */
     private fun authUrl(path: String): String =
         if (oauthTokenProvider == null) "$path?key=$apiKey" else path
@@ -74,6 +81,14 @@ class GeminiProvider(
         // [GH#221] 用户请求头最后应用；?key= 查询参数认证与 Bearer 均不受影响。
         for ((key, value) in extraHeaders) request.header(key, value)
         return request.build()
+    }
+
+    /** [T-cli-fingerprint-all-providers] 打开开关时写入 Gemini CLI 的 UA / x-goog-api-client。 */
+    private fun applyGeminiCliFingerprint(request: okhttp3.Request.Builder) {
+        if (!geminiCliFingerprintEnabled) return
+        com.openminis.app.provider.cli.CliClientFingerprints.applyKind(
+            request, "gemini", model.id,
+        )
     }
     override val callGateKey: String
         get() = ProviderKeyGate.key(basePath, apiKey, model.id)
@@ -110,6 +125,7 @@ class GeminiProvider(
             // can trace the request back to the Minis build. Gemini has no
             // SDK-specific UA requirement, so the helper's default kicks in.
             .applyUserAgentOverride(null)
+        applyGeminiCliFingerprint(request)
         val authedRequest = applyAuth(request)
 
         // [T-android-stop-cancels-socket] Non-stream execute is blocking IO.
@@ -159,6 +175,7 @@ class GeminiProvider(
             // [T-android-default-ua] same intent as the non-streaming
             // branch above — brand outbound requests with Minis/<version>.
             .applyUserAgentOverride(null)
+        applyGeminiCliFingerprint(request)
         val authedRequest = applyAuth(request)
 
         val watch = com.openminis.app.provider.TtfbWatchState()

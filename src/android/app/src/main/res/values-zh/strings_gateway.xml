@@ -7,6 +7,14 @@
     <string name="gw_add_mapping">添加映射</string>
     <string name="settings_group_connections">连接与凭据</string>
     <string name="provider_detail_codex_fingerprint">Codex 客户端指纹</string>
+    <string name="provider_detail_claude_code_fingerprint">Claude Code 客户端指纹</string>
+    <string name="provider_detail_claude_code_fingerprint_footer">以 Claude Code 官方 CLI 身份出站（User-Agent claude-cli、X-Stainless-*、X-App: cli），让只放行官方 Claude Code 客户端的中转站放行。只影响请求头，不改变 OAuth 能力。</string>
+    <string name="provider_detail_gemini_cli_fingerprint">Gemini CLI 客户端指纹</string>
+    <string name="provider_detail_gemini_cli_fingerprint_footer">以 Gemini CLI 官方客户端身份出站（User-Agent GeminiCLI/…、x-goog-api-client），让只放行官方 Gemini CLI 的中转站放行。</string>
+    <string name="provider_detail_grok_cli_fingerprint">Grok CLI 客户端指纹</string>
+    <string name="provider_detail_grok_cli_fingerprint_footer">以 Grok CLI 官方客户端身份出站（User-Agent grok-cli/…、x-grok-client-*、x-xai-token-auth），让只放行官方 Grok CLI 的中转站放行。</string>
+    <string name="provider_detail_kimi_cli_fingerprint">Kimi Code CLI 客户端指纹</string>
+    <string name="provider_detail_kimi_cli_fingerprint_footer">以 Kimi Code CLI 官方客户端身份出站（User-Agent kimi-code-cli/…、X-Msh-* 设备头），让只放行官方 Kimi Code CLI 的中转站放行。</string>
     <string name="provider_detail_codex_fingerprint_footer">以 Codex 官方客户端身份出站（originator、User-Agent、session-id、x-codex-app-version、x-codex-turn-metadata），让只接受官方 Codex 客户端的中转站放行。sub2api / codex2api / new-api 这类返回 403「This account only allows Codex official clients」的中转站需要打开。默认关闭，开启前请求与原来逐字节一致。</string>
 
     <!-- [T-gateway-routing-screen] 网关页只管路由策略与四个容错开关；

@@ -1420,6 +1420,14 @@
     <string name="provider_detail_force_thinking">Force extended thinking</string>
     <string name="provider_detail_force_thinking_footer">For Anthropic-compatible relays only. Sends thinking:{type:"enabled",budget_tokens:N} even when the model catalog says the model cannot reason. Use when the model supports thinking but the catalog entry is missing or wrong.</string>
     <string name="provider_detail_codex_fingerprint">Codex client fingerprint</string>
+    <string name="provider_detail_claude_code_fingerprint">Claude Code client fingerprint</string>
+    <string name="provider_detail_claude_code_fingerprint_footer">Send Claude Code CLI identity (User-Agent claude-cli, X-Stainless-*, X-App: cli) so relays that only admit official Claude Code clients accept this provider. Headers only; OAuth capabilities are unchanged.</string>
+    <string name="provider_detail_gemini_cli_fingerprint">Gemini CLI client fingerprint</string>
+    <string name="provider_detail_gemini_cli_fingerprint_footer">Send Gemini CLI identity (User-Agent GeminiCLI/…, x-goog-api-client) so relays that only admit official Gemini CLI clients accept this provider.</string>
+    <string name="provider_detail_grok_cli_fingerprint">Grok CLI client fingerprint</string>
+    <string name="provider_detail_grok_cli_fingerprint_footer">Send Grok CLI identity (User-Agent grok-cli/…, x-grok-client-*, x-xai-token-auth) so relays that only admit official Grok CLI clients accept this provider.</string>
+    <string name="provider_detail_kimi_cli_fingerprint">Kimi Code CLI client fingerprint</string>
+    <string name="provider_detail_kimi_cli_fingerprint_footer">Send Kimi Code CLI identity (User-Agent kimi-code-cli/…, X-Msh-* device headers) so relays that only admit official Kimi Code CLI clients accept this provider.</string>
     <string name="provider_detail_codex_fingerprint_footer">Send Codex-official client identity (originator, User-Agent, session-id, x-codex-app-version, x-codex-turn-metadata) so relays that only admit official Codex clients accept this provider. Turn this on for sub2api / codex2api / new-api relays that answer 403 “This account only allows Codex official clients”. Off by default; requests are byte-identical to before until you enable it.</string>
     <!-- [T-client-disguise-app-level] App-level client disguise (Settings row + screen). -->
     <string name="client_disguise_title">Client disguise</string>

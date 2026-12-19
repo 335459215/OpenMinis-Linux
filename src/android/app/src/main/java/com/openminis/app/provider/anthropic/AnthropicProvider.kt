@@ -84,15 +84,13 @@ class AnthropicProvider(
      * quota store. Null = not quota-tracked.
      */
     var quotaInstanceId: String? = null
+    /** [T-cli-fingerprint-all-providers] API-key 实例的 Claude Code 指纹开关。 */
+    var claudeCliFingerprintEnabled: Boolean = false
 
     /**
-     * [T-android-enhanced-cache] Enhanced Cache toggle — when true, every
-     * `cache_control: ephemeral` breakpoint carries `ttl:"1h"` (1-hour cache
-     * TTL) instead of the default 5-minute TTL, and the
-     * `extended-cache-ttl-2025-04-11` beta flag is attached to API-key requests
-     * (OAuth already carries it). Set per chat turn from
-     * `ChatViewModel.enhancedCacheEnabled`; defaults off so existing behaviour
-     * is unchanged. Mirrors iOS `RequestBodyPatcher.setExtendedCacheTTL`.
+     * [T-android-enhanced-cache] Every `cache_control: ephemeral` breakpoint adds
+     * `ttl:"1h"` and API-key requests carry `extended-cache-ttl-2025-04-11`.
+     * Set per turn from `ChatViewModel.enhancedCacheEnabled`; default off.
      */
     var enhancedCache: Boolean = false
 
@@ -1132,7 +1130,7 @@ class AnthropicProvider(
         // This selects identity headers only; OAuth auth, betas and system-prompt
         // shaping still depend exclusively on the credential's isOAuth.
         val channelId = SamplingIdentity.of(this)
-        val useClaudeCliFingerprint = isOAuth || (
+        val useClaudeCliFingerprint = isOAuth || claudeCliFingerprintEnabled || (
             channelId.isNotBlank() &&
                 ClientDisguisePrefs.clientForChannel(channelId) == DisguiseClients.CLAUDE_CODE.id
         )

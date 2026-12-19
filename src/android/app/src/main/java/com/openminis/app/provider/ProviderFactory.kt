@@ -193,8 +193,10 @@ object ProviderFactory {
                 val tokenProvider: (suspend () -> String?)? = oauthProvider?.let { mgr ->
                     { mgr.validAccessToken() }
                 }
-                if (basePath != null) GeminiProvider(apiKey, model, basePath, tokenProvider, extraHeaders = userHeaders)
-                else GeminiProvider(apiKey, model, oauthTokenProvider = tokenProvider, extraHeaders = userHeaders)
+                (if (basePath != null) GeminiProvider(apiKey, model, basePath, tokenProvider, extraHeaders = userHeaders)
+                else GeminiProvider(apiKey, model, oauthTokenProvider = tokenProvider, extraHeaders = userHeaders)).also {
+                    it.geminiCliFingerprintEnabled = instance.cliFingerprintEnabled
+                }
             }
             // [T-android-provider-type-parity] openAIResponses shares this
             // branch: on iOS it is "OpenAI with forceResponsesAPI = true", and
@@ -401,6 +403,7 @@ object ProviderFactory {
         // as a ctor param) for the same reason as thinkingRuleInstanceId —
         // both the API-key and the OAuth construction paths exist.
         (provider as? OpenAIProvider)?.codexClientFingerprintEnabled = instance.codexClientFingerprint
+        (provider as? AnthropicProvider)?.claudeCliFingerprintEnabled = instance.cliFingerprintEnabled
         // [T-sse-idle-timeout] Per-device, per-instance; read when the provider
         // is built, so a change applies from the next run. Set here for the same
         // reason as the two fields above — both construction paths exist.

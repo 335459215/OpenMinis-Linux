@@ -128,7 +128,6 @@ internal class OpenAIRequestBodies(
         // Provider-specific thinking params. We always call this — some
         // models (e.g. DeepSeek V4) reason by default and need an explicit
         // `disabled` signal when the user toggles thinking off.
-        //
         // [T-android-mistral-reasoning-422] …EXCEPT on Mistral, which rejects
         // the thinking request parameters outright with
         // `422 extra_forbidden body.reasoning`. Mirrors iOS
@@ -146,7 +145,6 @@ internal class OpenAIRequestBodies(
         // [OpenMinis#191] Opt this request into Anthropic prompt caching.
         // OpenRouter passes the field through to Anthropic but never injects it
         // for us, so without it Claude requests cache nothing at all.
-        //
         // Top-level "automatic" form: the breakpoint advances to the last
         // cacheable block on its own as the conversation grows, which is what an
         // agent loop wants — the per-block form would need us to hand-manage a
@@ -157,7 +155,6 @@ internal class OpenAIRequestBodies(
             body.put("cache_control", JSONObject().put("type", "ephemeral"))
         }
 
-        // Tools
         if (tools.isNotEmpty()) {
             val toolsArray = JSONArray()
             for (tool in tools) {
@@ -668,10 +665,10 @@ internal class OpenAIRequestBodies(
         // so the per-provider override wins. null/blank → default UA.
         builder.applyUserAgentOverride(host.customUserAgent)
         // [T-codex-client-fingerprint] Opt-in: send Codex-official client
-        // identity so codex_cli_only relays accept the request. Runs AFTER
-        // applyUserAgentOverride so the Codex UA wins over the branded default
-        // (a user-supplied customUserAgent still takes precedence inside).
+        // identity so codex_cli_only relays accept the request.
         applyCodexFingerprintHeaders(builder)
+        // [T-cli-fingerprint-all-providers] xAI / Kimi Code 的官方 CLI 指纹。
+        if (host.codexClientFingerprintEnabled && cliKind() != null) com.openminis.app.provider.cli.CliClientFingerprints.applyForProvider(builder, host.provider, host.model.id, host.customUserAgent)
         return builder.build()
     }
 
@@ -688,8 +685,10 @@ internal class OpenAIRequestBodies(
      * 伪装的实例出站字节与改前逐字节一致。
      */
     private fun activeDisguiseClientId(): String? = appClientIdentity(
-        host.appClientIdentityEnabled, host.thinkingRuleInstanceId, host.codexClientFingerprintEnabled,
+        host.appClientIdentityEnabled, host.thinkingRuleInstanceId, host.codexClientFingerprintEnabled && cliKind() == null,
     )
+    private fun cliKind(): String? = com.openminis.app.provider.cli.CliClientFingerprints
+        .kindFor(com.openminis.app.provider.SamplingIdentity.providerTypeOf(host.provider))
 
     /**
      * [T-codex-client-fingerprint] 给 builder 打上官方 Codex 客户端身份头。

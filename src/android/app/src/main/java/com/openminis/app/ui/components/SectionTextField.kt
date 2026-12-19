@@ -60,7 +60,7 @@ fun SectionTextField(
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailingIcon: @Composable (() -> Unit)? = null,
-    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    textStyle: TextStyle = MaterialTheme.typography.bodyMedium,
     fieldModifier: Modifier = Modifier,
     /**
      * Fill behind the field. The default matches settings cards — but inside
@@ -102,7 +102,7 @@ fun SectionTextField(
     // callers override via [contentHorizontalPadding].
     val contentPadding = PaddingValues(
         horizontal = contentHorizontalPadding,
-        vertical = SectionDesign.RowVerticalPadding,
+        vertical = SectionDesign.TextFieldVerticalPadding,
     )
     val mergedTextStyle = LocalTextStyle.current.merge(textStyle)
 

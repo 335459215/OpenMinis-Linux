@@ -109,7 +109,7 @@ internal fun ColumnScope.ApiKeyConfigSection(
     var useResponsesAPI by remember { mutableStateOf(false) }
     // [T-fingerprint-on-add] 官方客户端指纹开关直接放在添加页（用户要求），
     // OpenAI 兼容渠道默认开启 Codex CLI 伪装（中转站按 x-codex-app-version 放行）。
-    var codexFingerprint by remember { mutableStateOf(providerType == ProviderType.openAI) }
+    var codexFingerprint by remember { mutableStateOf(providerType == ProviderType.openAI || providerType in CLI_FINGERPRINT_TYPES) }
     val keyFocusRequester = remember { FocusRequester() }  // [T-android-vendor-presets] vendor-chip focus target
 
     // ── Credential ──────────────────────────────────────────────────────
@@ -243,11 +243,11 @@ internal fun ColumnScope.ApiKeyConfigSection(
     }
 
     // ── Client fingerprint (OpenAI-compatible first) ────────────────────
-    if (providerType == ProviderType.openAI) {
+    if (providerType == ProviderType.openAI || providerType in CLI_FINGERPRINT_TYPES) {
         SettingsSection {
             SettingsSwitchRow(
-                title = stringResource(R.string.provider_detail_codex_fingerprint),
-                helpText = stringResource(R.string.provider_detail_codex_fingerprint_footer),
+                title = stringResource(cliFingerprintTitle(providerType)),
+                helpText = stringResource(cliFingerprintFooter(providerType)),
                 checked = codexFingerprint,
                 onCheckedChange = { codexFingerprint = it },
                 showDivider = false,
@@ -334,7 +334,7 @@ internal fun ColumnScope.ApiKeyConfigSection(
                 // has to go in at construction — it cannot be filled in later
                 // without an UPDATE of the row that was just inserted.
                 customUserAgent = customParams.userAgent.trim().ifEmpty { null },
-                codexClientFingerprint = providerType == ProviderType.openAI && codexFingerprint,
+                codexClientFingerprint = (providerType == ProviderType.openAI || providerType in CLI_FINGERPRINT_TYPES) && codexFingerprint,
             )
             // [OpenMinis#306] False = cold-start placeholder; key/refresh/nav must not run.
             // The helper saves the key only on success and refreshes on IO.
@@ -660,3 +660,31 @@ internal fun ColumnScope.OAuthConfigSection(
     }
 }
 
+/**
+ * [T-cli-fingerprint-all-providers] 使用各自官方 CLI 指纹的常规提供商
+ * （OpenAI 的 Codex 指纹单独走 [ProviderType.openAI] 分支）。
+ */
+internal val CLI_FINGERPRINT_TYPES = setOf(
+    ProviderType.anthropic,
+    ProviderType.gemini,
+    ProviderType.xAI,
+    ProviderType.kimiCode,
+)
+
+/** 添加页 / 详情页指纹开关的标题（按 providerType 选文案）。 */
+internal fun cliFingerprintTitle(providerType: ProviderType): Int = when (providerType) {
+    ProviderType.anthropic -> R.string.provider_detail_claude_code_fingerprint
+    ProviderType.gemini -> R.string.provider_detail_gemini_cli_fingerprint
+    ProviderType.xAI -> R.string.provider_detail_grok_cli_fingerprint
+    ProviderType.kimiCode -> R.string.provider_detail_kimi_cli_fingerprint
+    else -> R.string.provider_detail_codex_fingerprint
+}
+
+/** 添加页 / 详情页指纹开关的说明（按 providerType 选文案）。 */
+internal fun cliFingerprintFooter(providerType: ProviderType): Int = when (providerType) {
+    ProviderType.anthropic -> R.string.provider_detail_claude_code_fingerprint_footer
+    ProviderType.gemini -> R.string.provider_detail_gemini_cli_fingerprint_footer
+    ProviderType.xAI -> R.string.provider_detail_grok_cli_fingerprint_footer
+    ProviderType.kimiCode -> R.string.provider_detail_kimi_cli_fingerprint_footer
+    else -> R.string.provider_detail_codex_fingerprint_footer
+}

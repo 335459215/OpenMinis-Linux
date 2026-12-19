@@ -421,6 +421,20 @@ data class ProviderInstance(
             !customBaseURL.isNullOrBlank()
 
     /**
+     * [T-cli-fingerprint-all-providers] 该实例是否启用了「官方 CLI 客户端指纹」
+     * （Anthropic→Claude Code / Gemini→Gemini CLI / xAI→Grok CLI / Kimi Code→Kimi Code CLI）。
+     *
+     * 这一列 codexClientFingerprint 复用于所有常规提供商（不改库结构）：
+     * 它只对 Anthropic / Gemini / xAI / Kimi Code 的 API 密钥实例暴露在添加页与详情页。
+     */
+    val supportsCliClientFingerprint: Boolean
+        get() = providerType in CLI_FINGERPRINT_PROVIDER_TYPES &&
+            credentialType == ProviderCredential.apiKey
+
+    val cliFingerprintEnabled: Boolean
+        get() = supportsCliClientFingerprint && codexClientFingerprint
+
+    /**
      * [T-sse-idle-timeout] Whether the per-instance "response idle timeout" row
      * applies to this instance.
      *
@@ -671,3 +685,12 @@ data class ProviderConfig(
 
     override fun hashCode(): Int = revision.hashCode()
 }
+
+
+/** [T-cli-fingerprint-all-providers] 使用各自官方 CLI 指纹的常规提供商。 */
+private val CLI_FINGERPRINT_PROVIDER_TYPES = setOf(
+    ProviderType.anthropic,
+    ProviderType.gemini,
+    ProviderType.xAI,
+    ProviderType.kimiCode,
+)

@@ -161,7 +161,9 @@ class MinisApp : Application(), ImageLoaderFactory {
         // network failure leaves the pinned fallback in place.
         com.openminis.app.auth.ClaudeCliVersion.init(this)
         com.openminis.app.auth.CodexCliVersion.init(this)
+        com.openminis.app.provider.cli.CliFingerprintVersions.init(this)
         appCoroutineScopes.io.launch { com.openminis.app.auth.CodexCliVersion.refreshIfStale(this@MinisApp) }
+        appCoroutineScopes.io.launch { com.openminis.app.provider.cli.CliFingerprintVersions.refreshIfStale(this@MinisApp) }
         appCoroutineScopes.io.launch {
             com.openminis.app.auth.ClaudeCliVersion.refreshIfStale(this@MinisApp)
         }
