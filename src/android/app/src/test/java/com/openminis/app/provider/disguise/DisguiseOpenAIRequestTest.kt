@@ -95,7 +95,7 @@ class DisguiseOpenAIRequestTest {
     }
 
     @Test
-    fun `Desktop remains distinct from CLI on both request paths`() = runBlocking {
+    fun `legacy desktop binding collapses onto CLI identity on both request paths`() = runBlocking {
         for (responses in listOf(false, true)) {
             val provider = provider(responses)
             bind("codex-cli")
@@ -103,9 +103,9 @@ class DisguiseOpenAIRequestTest {
             bind("codex-desktop")
             val desktopBody = body(provider, responses)
             val desktopRequest = provider.buildRequest(desktopBody.toString())
-            assertEquals("Codex Desktop", desktopRequest.header("originator"))
-            assertTrue(desktopRequest.header("User-Agent")!!.startsWith("Codex Desktop/"))
-            assertNotEquals(cliRequest.header("session-id"), desktopRequest.header("session-id"))
+            assertEquals("codex-tui", desktopRequest.header("originator"))
+            assertTrue(desktopRequest.header("User-Agent")!!.startsWith("codex-tui/"))
+            assertEquals(cliRequest.header("session-id"), desktopRequest.header("session-id"))
             if (responses) {
                 assertEquals(
                     desktopRequest.header("session-id"),

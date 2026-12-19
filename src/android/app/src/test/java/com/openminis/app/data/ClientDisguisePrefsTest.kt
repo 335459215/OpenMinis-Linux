@@ -70,15 +70,15 @@ class ClientDisguisePrefsTest {
     fun `one channel binds to exactly one client`() {
         ClientDisguisePrefs.setCacheForTest(
             enabled = true,
-            clients = setOf("codex-cli", "codex-desktop"),
+            clients = setOf("codex-cli"),
             bindings = mapOf("ch-1" to "codex-cli"),
         )
         // map 的 key 是 channelId，互斥在数据结构层就成立
         val bindings = ClientDisguisePrefs.bindings()
         assertEquals(1, bindings.values.count { it == "codex-cli" })
-        // 同一渠道不可能同时出现在两个客户端名下
+        // 同一渠道不可能同时出现在两个客户端名下；旧的 codex-desktop 归并到 codex-cli
         assertEquals(listOf("ch-1"), ClientDisguisePrefs.channelsForClient("codex-cli"))
-        assertTrue(ClientDisguisePrefs.channelsForClient("codex-desktop").isEmpty())
+        assertEquals(listOf("ch-1"), ClientDisguisePrefs.channelsForClient("codex-desktop"))
     }
 
     @Test
@@ -88,8 +88,9 @@ class ClientDisguisePrefsTest {
             clients = setOf("codex-cli"),
             bindings = mapOf("ch-1" to "codex-cli", "ch-2" to "codex-cli", "ch-3" to "codex-desktop"),
         )
-        assertEquals(setOf("ch-1", "ch-2"), ClientDisguisePrefs.channelsForClient("codex-cli").toSet())
-        assertEquals(listOf("ch-3"), ClientDisguisePrefs.channelsForClient("codex-desktop"))
+        // codex-desktop 归并到 codex-cli 后，三个渠道都在 codex-cli 名下
+        assertEquals(setOf("ch-1", "ch-2", "ch-3"), ClientDisguisePrefs.channelsForClient("codex-cli").toSet())
+        assertEquals(setOf("ch-1", "ch-2", "ch-3"), ClientDisguisePrefs.channelsForClient("codex-desktop").toSet())
     }
 
     @Test
@@ -130,20 +131,20 @@ class ClientDisguisePrefsTest {
         val expected = mapOf(
             "legacy" to "codex-cli",
             "cli" to "codex-cli",
-            "desktop" to "codex-desktop",
+            "desktop" to "codex-cli",
             "claude" to "claude-code",
         )
-        assertEquals(setOf("codex-cli", "codex-desktop", "claude-code"), ClientDisguisePrefs.enabledClients())
+        assertEquals(setOf("codex-cli", "claude-code"), ClientDisguisePrefs.enabledClients())
         assertEquals(expected, ClientDisguisePrefs.bindings())
         assertEquals("codex-cli", ClientDisguisePrefs.clientForChannel("legacy"))
-        assertEquals(setOf("legacy", "cli"), ClientDisguisePrefs.channelsForClient("codex-cli").toSet())
+        assertEquals(setOf("legacy", "cli", "desktop"), ClientDisguisePrefs.channelsForClient("codex-cli").toSet())
         assertNull(ClientDisguisePrefs.clientForChannel("retired"))
         assertNull(ClientDisguisePrefs.rawBindingForChannel("retired"))
         assertTrue(ClientDisguisePrefs.channelsForClient("opencode").isEmpty())
         assertNull(ClientDisguisePrefs.clientForChannel("unknown"))
         assertEquals(ClientDisguisePrefs.enabledClients(), prefs.getStringSet("enabledClients", emptySet()))
         val migratedBindings = prefs.getString("channelBindings", null)
-        assertEquals("legacy=codex-cli\ncli=codex-cli\ndesktop=codex-desktop\nclaude=claude-code", migratedBindings)
+        assertEquals("legacy=codex-cli\ncli=codex-cli\ndesktop=codex-cli\nclaude=claude-code", migratedBindings)
         assertEquals("keep-me", prefs.getString("unrelated", null))
         assertTrue(prefs.getBoolean("disguiseEnabled", false))
 
@@ -196,7 +197,7 @@ class ClientDisguisePrefsTest {
         // 非法客户端不能覆盖或删除其他有效客户端已有的渠道绑定。
         ClientDisguisePrefs.bindChannel(context, "desktop", "opencode")
         ClientDisguisePrefs.toggleChannelBinding(context, "claude", "opencode")
-        val expected = mapOf("legacy" to "codex-cli", "desktop" to "codex-desktop", "claude" to "claude-code")
+        val expected = mapOf("legacy" to "codex-cli", "desktop" to "codex-cli", "claude" to "claude-code")
         assertEquals(expected, ClientDisguisePrefs.bindings())
         assertNull(ClientDisguisePrefs.rawBindingForChannel("retired"))
         assertNull(ClientDisguisePrefs.rawBindingForChannel("unknown"))
@@ -222,7 +223,7 @@ class ClientDisguisePrefsTest {
             liveChannelIds = setOf("legacy", "desktop", "claude"),
             liveClientIds = setOf("codex-cli-rs", "codex-desktop", "claude-code", "opencode"),
         )
-        val expected = mapOf("legacy" to "codex-cli", "desktop" to "codex-desktop", "claude" to "claude-code")
+        val expected = mapOf("legacy" to "codex-cli", "desktop" to "codex-cli", "claude" to "claude-code")
         assertEquals(expected, ClientDisguisePrefs.bindings())
         ClientDisguisePrefs.prime(context)
         assertEquals(expected, ClientDisguisePrefs.bindings())
