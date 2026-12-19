@@ -51,6 +51,7 @@ import com.openminis.app.ui.chat.ModelBrandResolver
 import com.openminis.app.ui.components.MinisAlertDialog
 import com.openminis.app.ui.components.MinisOutlinedButton
 import com.openminis.app.ui.components.MinisSmallButton
+import com.openminis.app.ui.components.MinisSmallTextButton
 import com.openminis.app.ui.theme.m3Icon
 import kotlinx.coroutines.launch
 
@@ -170,36 +171,42 @@ internal fun ProviderDetailModelsSection(
 
         // [T-model-multi-select] Selection action bar (long-press to enter).
         if (selectionMode) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = stringResource(R.string.provider_models_selected_count, selectedIds.size),
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f),
-                )
-                MinisSmallButton(onClick = {
-                    entries.filter { it.id in selectedIds }.forEach {
-                        providerRepository.updateEntry(it.copy(isHidden = true))
-                    }
-                    exitSelection()
-                }, enabled = selectedIds.isNotEmpty()) { Text(stringResource(R.string.provider_detail_hide_model)) }
-                MinisSmallButton(onClick = {
-                    entries.filter { it.id in selectedIds }.forEach {
-                        providerRepository.updateEntry(it.copy(isHidden = false))
-                    }
-                    exitSelection()
-                }, enabled = selectedIds.isNotEmpty()) { Text(stringResource(R.string.provider_detail_show_model)) }
-                MinisSmallButton(onClick = {
-                    entries.filter { it.id in selectedIds }.forEach { providerRepository.removeEntry(it.id) }
-                    exitSelection()
-                }, enabled = selectedIds.isNotEmpty()) { Text(stringResource(R.string.common_delete)) }
-                TextButton(onClick = { exitSelection() }) { Text(stringResource(R.string.common_cancel)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.provider_models_selected_count, selectedIds.size),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MinisSmallTextButton(onClick = { exitSelection() }) { Text(stringResource(R.string.common_cancel)) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MinisSmallButton(onClick = {
+                        entries.filter { it.id in selectedIds }.forEach {
+                            providerRepository.updateEntry(it.copy(isHidden = true))
+                        }
+                        exitSelection()
+                    }, enabled = selectedIds.isNotEmpty(), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.provider_detail_hide_model)) }
+                    MinisSmallButton(onClick = {
+                        entries.filter { it.id in selectedIds }.forEach {
+                            providerRepository.updateEntry(it.copy(isHidden = false))
+                        }
+                        exitSelection()
+                    }, enabled = selectedIds.isNotEmpty(), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.provider_detail_show_model)) }
+                    MinisSmallButton(onClick = {
+                        entries.filter { it.id in selectedIds }.forEach { providerRepository.removeEntry(it.id) }
+                        exitSelection()
+                    }, enabled = selectedIds.isNotEmpty(), modifier = Modifier.weight(1f)) { Text(stringResource(R.string.common_delete)) }
+                }
             }
         }
 
