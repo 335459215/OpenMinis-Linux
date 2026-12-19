@@ -157,7 +157,18 @@ private inline fun ChatViewModel.compactAllImpl(
         // An already-compacted range is a SUCCESS (the folding work is done),
         // not a failure. Report true so the caller can proceed; the payload size
         // itself is handled by ContextBudgetEnforcer on the projection path.
-        appendSystemInfo(context.getString(R.string.vm_compact_already_compacted), "compact")
+        //
+        // [T-proactive-compact-stale-usage] Only user-initiated compaction
+        // shows this notice. Automatic callers (in-loop / pre-send /
+        // proactive) hit this branch as a no-op right after a real compact;
+        // appendSystemInfo lands at the TAIL of _messages, i.e. below the
+        // still-streaming bubble that keeps being updated in place — on
+        // device the "此处已压缩过。" row then sat at the newest-message
+        // position for the rest of the run. A no-op auto-compact is silent,
+        // the divider from the real compaction already stands in history.
+        if (!allowDuringProcessing) {
+            appendSystemInfo(context.getString(R.string.vm_compact_already_compacted), "compact")
+        }
         markStarted()
         onFinished?.invoke(true)
         return
@@ -371,6 +382,16 @@ private inline fun ChatViewModel.compactAllImpl(
             // (observed on device: sheet showed 659.5K after a compact that
             // took the next-turn payload to ~115K).
             _lastTurnContextTokens.value = 0
+            // [T-proactive-compact-stale-usage] The tier-② proactive gate
+            // (maybeProactiveCompact) reads lastKnownContextUsage — the SAME
+            // pre-compaction reading. Left in place, the very next request
+            // preparation fires awaitCompaction() again, compactAll finds
+            // nothing new to fold and its already-covered branch appended
+            // "此处已压缩过。" at the chat tail (observed on device: the row
+            // stayed under the streaming bubble for the rest of the run).
+            // Compaction nulls the reading, exactly as the cascade comment
+            // says; the gate re-arms on the next real usage report.
+            lastKnownContextUsage = null
             withContext(Dispatchers.Main) {
                 refreshContextUsage()
                 // Gray out everything in the compacted range; the kept

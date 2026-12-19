@@ -108,11 +108,10 @@ private suspend fun ChatViewModel.inLoopTokenContextCheck(
             roundRuntime?.tokenAttemptStarted()
             val ok = awaitCompaction()
             currentCoroutineContext().ensureActive()
-            roundRuntime?.compactionFinished(
-                ok && _cachedLatestMarker?.id != previousMarker?.id &&
-                    _cachedLatestMarker?.lastCompactedMessageId != previousMarker?.lastCompactedMessageId,
-            )
-            if (!ok) {
+            val committed = ok && _cachedLatestMarker?.id != previousMarker?.id &&
+                _cachedLatestMarker?.lastCompactedMessageId != previousMarker?.lastCompactedMessageId
+            roundRuntime?.compactionFinished(committed)
+            if (!ok || !committed) {
                 // [T-compact-noop-recovery] A false return no longer means
                 // "the turn is dead": it can also be a no-op compact (nothing
                 // left to fold) or a transient provider failure. Re-measure the
@@ -121,19 +120,28 @@ private suspend fun ChatViewModel.inLoopTokenContextCheck(
                 // This is the second half of the livelock fix: the first half
                 // is ChatViewModelCompactExt reporting already-compacted as
                 // success, this one covers every other false path.
+                //
+                // [T-compact-no-progress] ok-but-uncommitted IS that
+                // already-covered no-op: the marker did not move, so the
+                // payload is unchanged and returning COMPACTED would let the
+                // next iteration read the same over-threshold estimate and
+                // fire compactAll again (iOS: lastInLoopCompactionMadeNoProgress
+                // — a compaction that did not shrink the request is not
+                // retried). Treat it like a failure: proceed only if the
+                // re-measured payload is under the threshold, else STOP.
                 _lastTurnContextTokens.value = 0
                 val after = contextTokensForPolicy()
                 if (after > 0 && policy.check(after, window) != ContextPolicy.CheckResult.OK) {
                     AppLogger.warning(
                         ChatViewModel.TAG,
-                        "[AutoCompact] compaction returned false and the payload is still " +
+                        "[AutoCompact] compaction ${if (ok) "made no progress" else "returned false"} and the payload is still " +
                             "$after / $window — stopping",
                     )
                     return InLoopContextAction.STOP
                 }
                 AppLogger.info(
                     ChatViewModel.TAG,
-                    "[AutoCompact] compaction returned false but the payload is now " +
+                    "[AutoCompact] compaction ${if (ok) "made no progress" else "returned false"} but the payload is now " +
                         "$after / $window — proceeding",
                 )
                 return InLoopContextAction.COMPACTED
