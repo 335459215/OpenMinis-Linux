@@ -329,4 +329,12 @@ class GatewayProviderTest {
             .filterIsInstance<LLMStreamChunk.Text>().map { it.text }
         assertEquals(listOf("valid"), texts)
     }
+
+    @Test fun `error labels stay stable under R8`() {
+        // 摘要里的错误类型不能走 javaClass.simpleName：release 混淆后它变成 "x"。
+        assertEquals("TransientError", GatewayProvider.errorLabel(LLMError.TransientError("HTTP 503")))
+        assertEquals("RateLimited", GatewayProvider.errorLabel(LLMError.RateLimited()))
+        assertEquals("ProviderError", GatewayProvider.errorLabel(LLMError.ProviderError("upstream")))
+        assertEquals("InvalidApiKey", GatewayProvider.errorLabel(LLMError.InvalidApiKey("bad")))
+    }
 }

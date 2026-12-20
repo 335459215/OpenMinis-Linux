@@ -191,15 +191,36 @@ class GatewayProvider(
                 listOf("no routeable candidate (disabled, cooling, or at concurrency capacity)")
             }.joinToString("; "))
 
+        fun verdictLabel(verdict: UpstreamVerdict): String = when (verdict) {
+            is UpstreamVerdict.RateLimited -> "rate-limited"
+            UpstreamVerdict.Retryable -> "retryable"
+            UpstreamVerdict.Fatal -> "fatal(config/auth)"
+            UpstreamVerdict.StreamBroken -> "stream-broken"
+        }
+
+        /**
+         * Stable diagnostic kind for a provider error. R8 renames classes in
+         * release builds (LLMError.TransientError surfaces as "x"), so our own
+         * error types must never be named via reflection in user-facing text.
+         */
+        fun errorLabel(error: Throwable): String = when (error) {
+            is LLMError.InvalidApiKey -> "InvalidApiKey"
+            is LLMError.NetworkError -> "NetworkError"
+            is LLMError.Timeout -> "Timeout"
+            is LLMError.ProviderError -> "ProviderError"
+            is LLMError.DecodingError -> "DecodingError"
+            is LLMError.RateLimited -> "RateLimited"
+            is LLMError.ContextLengthExceeded -> "ContextLengthExceeded"
+            is LLMError.ContentFiltered -> "ContentFiltered"
+            is LLMError.TransientError -> "TransientError"
+            is LLMError.Cancelled -> "Cancelled"
+            is LLMError.Unknown -> "Unknown"
+            else -> error.javaClass.simpleName
+        }
+
         private fun failureSummary(candidate: RouteCandidate, verdict: UpstreamVerdict, error: Throwable): String {
-            val label = when (verdict) {
-                is UpstreamVerdict.RateLimited -> "rate-limited"
-                UpstreamVerdict.Retryable -> "retryable"
-                UpstreamVerdict.Fatal -> "fatal(config/auth)"
-                UpstreamVerdict.StreamBroken -> "stream-broken"
-            }
-            // Upstream messages can contain URLs, credentials or response bodies. Only the class is diagnostic here.
-            return "${candidate.accountId}@$label: ${error.javaClass.simpleName}"
+            // Upstream messages can contain URLs, credentials or response bodies. Only the kind is diagnostic here.
+            return "${candidate.accountId}@${verdictLabel(verdict)}: ${errorLabel(error)}"
         }
     }
 }

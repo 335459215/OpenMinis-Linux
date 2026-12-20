@@ -85,8 +85,9 @@ internal class FacadeModelProvider(private val facade: ModelFacade, private val 
             } catch (error: Exception) {
                 binding?.let { facade.record(execution, lease.token, candidate.target.ref, candidate.original.accountId, it.attribution, "failed") }
                 binding?.let { candidate.source.failed(it, error) }
-                facade.router.markFailure(lease, if (binding == null) UpstreamVerdict.Fatal else GatewayProvider.classify(error, false))
-                failures.add("${candidate.target.ref.channelId}: ${error.javaClass.simpleName}")
+                val verdict = if (binding == null) UpstreamVerdict.Fatal else GatewayProvider.classify(error, false)
+                facade.router.markFailure(lease, verdict)
+                failures.add("${candidate.target.ref.channelId}@${GatewayProvider.verdictLabel(verdict)}: ${GatewayProvider.errorLabel(error)}")
                 tried.add(lease.candidate.accountId)
             } finally { facade.router.release(lease) }
         }
@@ -135,9 +136,10 @@ internal class FacadeModelProvider(private val facade: ModelFacade, private val 
             } catch (error: Exception) {
                 binding?.let { facade.record(execution, lease.token, candidate.target.ref, candidate.original.accountId, it.attribution, "failed") }
                 binding?.let { candidate.source.failed(it, error) }
-                facade.router.markFailure(lease, if (binding == null) UpstreamVerdict.Fatal else GatewayProvider.classify(error, committed))
+                val verdict = if (binding == null) UpstreamVerdict.Fatal else GatewayProvider.classify(error, committed)
+                facade.router.markFailure(lease, verdict)
                 if (committed || error is PartialStreamFailure) throw PartialStreamFailure(error)
-                failures.add("${candidate.target.ref.channelId}: ${error.javaClass.simpleName}")
+                failures.add("${candidate.target.ref.channelId}@${GatewayProvider.verdictLabel(verdict)}: ${GatewayProvider.errorLabel(error)}")
                 tried.add(lease.candidate.accountId)
             } finally { facade.router.release(lease) }
         }
