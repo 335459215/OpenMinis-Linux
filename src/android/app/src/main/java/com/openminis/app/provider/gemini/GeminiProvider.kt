@@ -21,6 +21,8 @@ import com.openminis.app.data.model.ThinkingLevel
 import com.openminis.app.provider.LLMProvider
 import com.openminis.app.provider.SamplingIdentity
 import com.openminis.app.provider.SamplingPolicy
+import com.openminis.app.provider.disguise.DisguiseClients
+import com.openminis.app.provider.disguise.DisguiseResolution
 import com.openminis.app.provider.safeOptString
 import com.openminis.app.provider.ssePayloads
 import com.openminis.app.provider.cancelOnCancellation
@@ -83,9 +85,12 @@ class GeminiProvider(
         return request.build()
     }
 
-    /** [T-cli-fingerprint-all-providers] 打开开关时写入 Gemini CLI 的 UA / x-goog-api-client。 */
+    /** [T-cli-fingerprint-all-providers] Gemini CLI 指纹：App 绑定优先，绑定为空才回落实例开关。 */
     private fun applyGeminiCliFingerprint(request: okhttp3.Request.Builder) {
-        if (!geminiCliFingerprintEnabled) return
+        val clientId = DisguiseResolution.resolveClientId(
+            SamplingIdentity.of(this), SamplingIdentity.providerTypeOf(this) ?: "gemini", geminiCliFingerprintEnabled,
+        )
+        if (clientId != DisguiseClients.GEMINI_CLI.id) return
         com.openminis.app.provider.cli.CliClientFingerprints.applyKind(
             request, "gemini", model.id,
         )

@@ -3181,7 +3181,7 @@
     <string name="client_disguise_master">启用客户端伪装</string>
     <string name="client_disguise_master_footer">总开关。关闭时下面的客户端与渠道绑定全部保留但不生效。</string>
     <string name="client_disguise_clients_header">可伪装客户端</string>
-    <string name="client_disguise_clients_footer">勾选的客户端才会出现在下方的客户端抽屉里。</string>
+    <string name="client_disguise_clients_footer">开启的客户端才会出现在下方渠道的可选伪装身份里。</string>
     <string name="client_disguise_clients_count">已选 %1$d 个客户端</string>
     <string name="client_disguise_bind_header">渠道绑定</string>
     <string name="client_disguise_bind_footer">每个渠道只能伪装一种客户端。切换左侧客户端，右侧列表随之变化。</string>
@@ -3205,8 +3205,10 @@
     <string name="client_disguise_channel_empty">暂无可用渠道</string>
     <string name="client_disguise_channel_none_bound">未绑定</string>
     <string name="client_disguise_channel_bound_count">已绑定 %1$d 个渠道</string>
-    <string name="client_disguise_binding_footer">每个渠道只能伪装一种客户端。切换左侧客户端，右侧列表随之变化。</string>
+    <string name="client_disguise_binding_footer">每个渠道可选一个伪装身份；选「跟随服务商设置」= 使用服务商详情页里的指纹开关。这里的选择优先于该开关。</string>
     <string name="client_disguise_channel_taken">已被 %1$s 占用</string>
+    <string name="client_disguise_follow_provider">跟随服务商设置</string>
+    <string name="client_disguise_follow_provider_desc">使用服务商详情页里的指纹开关</string>
     <string name="export_role_user">👤 用户</string>
     <string name="export_role_assistant">🤖 助手</string>
     <string name="export_md_tool">工具</string>

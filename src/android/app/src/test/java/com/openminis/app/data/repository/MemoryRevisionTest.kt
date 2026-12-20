@@ -311,7 +311,7 @@ class MemoryRevisionTest {
         // by the next write on the same day — the whole point of the format.
         val dir = java.nio.file.Files.createTempDirectory("memrev-roundtrip").toFile()
         try {
-            val repo = MemoryRepository(dir) { System.currentTimeMillis() }
+            val repo = MemoryRepository(dir)
             val first = repo.writeMemory("round-trip entry one", null)
             assertTrue(first.startsWith("Memory saved"))
             val token = Regex("revision (\\d{4}-\\d{2}-\\d{2}:[0-9a-f]{16})").find(first)

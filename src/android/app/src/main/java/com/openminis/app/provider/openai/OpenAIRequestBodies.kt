@@ -14,6 +14,7 @@ import com.openminis.app.provider.SamplingIdentity
 import com.openminis.app.provider.SamplingPolicy
 // [T-client-disguise-app-level] 伪装客户端画像表（App 级 + 单渠道开关共用）。
 import com.openminis.app.provider.disguise.DisguiseClients
+import com.openminis.app.provider.disguise.DisguiseResolution
 import com.openminis.app.provider.applyUserAgentOverride
 import com.openminis.app.provider.compat.MaxTokensField
 import com.openminis.app.provider.thinking.ThinkingEffort
@@ -668,27 +669,23 @@ internal class OpenAIRequestBodies(
         // identity so codex_cli_only relays accept the request.
         applyCodexFingerprintHeaders(builder)
         // [T-cli-fingerprint-all-providers] xAI / Kimi Code 的官方 CLI 指纹。
-        if (host.codexClientFingerprintEnabled && cliKind() != null) com.openminis.app.provider.cli.CliClientFingerprints.applyForProvider(builder, host.provider, host.model.id, host.customUserAgent)
+        DisguiseClients.cliKindFor(activeDisguiseClientId())?.let { kind ->
+            com.openminis.app.provider.cli.CliClientFingerprints.applyKind(builder, kind, host.model.id, host.customUserAgent)
+        }
         return builder.build()
     }
 
     /**
-     * [T-client-disguise-app-level] 该渠道当前该伪装成哪个客户端。
-     *
-     * 两级判定，App 级优先：
-     *   1. [ClientDisguisePrefs] 的渠道绑定 —— 它内部已经判过总开关，
-     *      返回 null 表示没绑或总开关关着。
-     *   2. 回落到单渠道独立开关 `host.codexClientFingerprintEnabled`
-     *      （旧行为，保持兼容）。
-     *
-     * 返回 null 是「完全不动请求」的信号：调用方必须直接 return，这样未开启
-     * 伪装的实例出站字节与改前逐字节一致。
+     * [T-client-disguise-app-level] 该渠道当前该伪装成哪个客户端；null = 完全不动请求
+     * （未开启伪装的实例出站字节保持逐字节一致）。决议见 [DisguiseResolution]：
+     * App 级渠道绑定优先，绑定为空才回落单渠道开关 `host.codexClientFingerprintEnabled`。
      */
-    private fun activeDisguiseClientId(): String? = appClientIdentity(
-        host.appClientIdentityEnabled, host.thinkingRuleInstanceId, host.codexClientFingerprintEnabled && cliKind() == null,
+    private fun activeDisguiseClientId(): String? = DisguiseResolution.resolveClientId(
+        channelId = host.thinkingRuleInstanceId,
+        providerTypeName = SamplingIdentity.providerTypeOf(host.provider) ?: "openAI",
+        instanceSwitchOn = host.codexClientFingerprintEnabled,
+        appIdentityEnabled = host.appClientIdentityEnabled,
     )
-    private fun cliKind(): String? = com.openminis.app.provider.cli.CliClientFingerprints
-        .kindFor(com.openminis.app.provider.SamplingIdentity.providerTypeOf(host.provider))
 
     /**
      * [T-codex-client-fingerprint] 给 builder 打上官方 Codex 客户端身份头。

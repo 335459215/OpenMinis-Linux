@@ -46,8 +46,8 @@ import com.openminis.app.provider.thinking.ThinkingLadder
 import com.openminis.app.provider.thinking.ThinkingRuleResolver
 import com.openminis.app.network.applyAppTrustStore
 import com.openminis.app.auth.applyClaudeCliMimicryHeaders
-import com.openminis.app.data.ClientDisguisePrefs
 import com.openminis.app.provider.disguise.DisguiseClients
+import com.openminis.app.provider.disguise.DisguiseResolution
 
 class AnthropicProvider(
     private val apiKey: String,
@@ -1129,11 +1129,8 @@ class AnthropicProvider(
         // settings change must not require rebuilding the provider to take effect.
         // This selects identity headers only; OAuth auth, betas and system-prompt
         // shaping still depend exclusively on the credential's isOAuth.
-        val channelId = SamplingIdentity.of(this)
-        val useClaudeCliFingerprint = isOAuth || claudeCliFingerprintEnabled || (
-            channelId.isNotBlank() &&
-                ClientDisguisePrefs.clientForChannel(channelId) == DisguiseClients.CLAUDE_CODE.id
-        )
+        val resolvedDisguise = DisguiseResolution.resolveClientId(SamplingIdentity.of(this), SamplingIdentity.providerTypeOf(this) ?: "anthropic", claudeCliFingerprintEnabled)
+        val useClaudeCliFingerprint = isOAuth || resolvedDisguise == DisguiseClients.CLAUDE_CODE.id
 
         val builder = Request.Builder()
             .url("$cleanBase/v1/messages")

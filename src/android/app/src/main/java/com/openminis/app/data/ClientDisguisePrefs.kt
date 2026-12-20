@@ -8,15 +8,15 @@ import com.openminis.app.provider.disguise.DisguiseClients
  * [T-client-disguise-app-level] App 级「客户端伪装」配置。
  *
  * 与 [com.openminis.app.data.model.ProviderInstance.codexClientFingerprint]
- * 的关系：那个是单渠道的独立开关（渠道详情页里开），这里是 App 级总控。
- * 两者是 OR 关系 —— 任一开启即生效。App 级的好处是：总开关一关，所有渠道
- * 立刻恢复原样，不用逐条回详情页关。
+ * 的关系：那个是单渠道的独立开关（渠道详情页里开），这里是 App 级总控，
+ * 优先级更高 —— 渠道绑定优先于实例开关，绑定为空才回落实例开关（见
+ * [com.openminis.app.provider.disguise.DisguiseResolution]）。
  *
  * 三个层次，对应设置页「客户端伪装」板块的三块 UI：
  *
  *   1. masterEnabled      总开关。关掉时整块配置保留但全部不生效。
- *   2. enabledClients     多选：哪些客户端可以拿来伪装。没勾的不出现在
- *                         下面的「客户端」抽屉里。
+ *   2. enabledClients     开关：哪些客户端可以拿来伪装。没开的不出现在
+ *                         渠道的伪装下拉里。
  *   3. channelBindings    渠道 → 客户端 的绑定。一个渠道只能绑一个客户端
  *                         （map 的 key 唯一，天然互斥）；一个客户端可以绑
  *                         多个渠道。
@@ -56,13 +56,14 @@ object ClientDisguisePrefs {
         appContext = context.applicationContext
         val p = prefs(context)
         cachedEnabled = p.getBoolean(KEY_ENABLED, false)
-        val storedClients = p.getStringSet(KEY_CLIENTS, emptySet())?.toSet() ?: emptySet()
+        val storedClients = p.getStringSet(KEY_CLIENTS, null)?.toSet()
         val storedBindings = parseBindings(p.getString(KEY_BINDINGS, ""))
-        cachedClients = normalizeClients(storedClients)
+        // 从未配置过「可伪装客户端」时默认全开：五个官方 CLI 指纹开箱可选。
+        cachedClients = normalizeClients(storedClients ?: DisguiseClients.ALL.map { it.id }.toSet())
         cachedBindings = normalizeBindings(storedBindings)
         // 同时迁移选择和绑定：旧 CLI 无损归并，移除的身份不能留在磁盘成为幽灵绑定。
         // 不依赖总开关或渠道仓库加载状态，也不触碰其他偏好或有效客户端的绑定。
-        if (cachedClients != storedClients || cachedBindings != storedBindings) {
+        if (storedClients == null || cachedClients != storedClients || cachedBindings != storedBindings) {
             p.edit()
                 .putStringSet(KEY_CLIENTS, cachedClients)
                 .putString(KEY_BINDINGS, encodeBindings(cachedBindings))

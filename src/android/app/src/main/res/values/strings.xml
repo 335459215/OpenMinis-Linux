@@ -1435,7 +1435,7 @@
     <string name="client_disguise_master">Enable client disguise</string>
     <string name="client_disguise_master_footer">Master switch. When off, the client and provider bindings below are kept but do not apply.</string>
     <string name="client_disguise_clients_header">Clients to disguise as</string>
-    <string name="client_disguise_clients_footer">Only checked clients appear in the client drawer below.</string>
+    <string name="client_disguise_clients_footer">Only enabled clients appear in the provider disguise menus below.</string>
     <string name="client_disguise_clients_count">%1$d clients selected</string>
     <string name="client_disguise_bind_header">Provider binding</string>
     <string name="client_disguise_bind_footer">Each provider can only disguise as one client. Switch the client on the left and the list on the right follows.</string>
@@ -1463,8 +1463,10 @@
     <string name="client_disguise_channel_empty">No providers available</string>
     <string name="client_disguise_channel_none_bound">Not bound</string>
     <string name="client_disguise_channel_bound_count">%1$d providers bound</string>
-    <string name="client_disguise_binding_footer">Each provider can only disguise as one client. Switch the client on the left and the list on the right follows.</string>
+    <string name="client_disguise_binding_footer">Pick the client each provider disguises as, or follow the provider setting. A choice made here overrides the fingerprint switch in the provider detail page.</string>
     <string name="client_disguise_channel_taken">Taken by %1$s</string>
+    <string name="client_disguise_follow_provider">Follow provider setting</string>
+    <string name="client_disguise_follow_provider_desc">Use the fingerprint switch in the provider detail page</string>
     <string name="provider_detail_status">Status</string>
     <string name="provider_detail_enabled">Enabled</string>
     <string name="provider_detail_refresh_models">Refresh Models</string>

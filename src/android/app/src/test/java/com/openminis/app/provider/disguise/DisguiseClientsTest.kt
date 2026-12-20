@@ -8,9 +8,9 @@ import org.junit.Test
 
 class DisguiseClientsTest {
     @Test
-    fun `available clients are Codex CLI and Claude Code in display order`() {
+    fun `available clients are the five official CLIs in display order`() {
         assertEquals(
-            listOf("codex-cli", "claude-code"),
+            listOf("codex-cli", "claude-code", "gemini-cli", "grok-cli", "kimi-code-cli"),
             DisguiseClients.ALL.map { it.id },
         )
     }
@@ -33,12 +33,45 @@ class DisguiseClientsTest {
     }
 
     @Test
-    fun `CLI and Desktop retain distinct profiles while Claude never becomes Codex`() {
+    fun `legacy desktop collapses onto CLI while Claude never becomes Codex`() {
         assertSame(CodexFingerprint.CLI_MACOS_ARM64, DisguiseClients.codexProfileFor("codex-cli"))
-        assertNull(DisguiseClients.codexProfileFor("codex-desktop"))
+        assertSame(CodexFingerprint.CLI_MACOS_ARM64, DisguiseClients.codexProfileFor("codex-desktop"))
         assertSame(DisguiseClients.CODEX_CLI, DisguiseClients.byId("codex-desktop"))
         assertSame(DisguiseClients.CLAUDE_CODE, DisguiseClients.byId("claude-code"))
         assertEquals(DisguiseClient.Family.ANTHROPIC, DisguiseClients.familyOf("claude-code"))
         assertNull(DisguiseClients.codexProfileFor("claude-code"))
+    }
+
+    @Test
+    fun `each provider family maps to its own official CLI`() {
+        assertSame(DisguiseClients.CODEX_CLI, DisguiseClients.officialClientForProvider("openAI"))
+        assertSame(DisguiseClients.CODEX_CLI, DisguiseClients.officialClientForProvider("openAIResponses"))
+        assertSame(DisguiseClients.CODEX_CLI, DisguiseClients.officialClientForProvider("openRouter"))
+        assertSame(DisguiseClients.CLAUDE_CODE, DisguiseClients.officialClientForProvider("anthropic"))
+        assertSame(DisguiseClients.GEMINI_CLI, DisguiseClients.officialClientForProvider("gemini"))
+        assertSame(DisguiseClients.GROK_CLI, DisguiseClients.officialClientForProvider("xAI"))
+        assertSame(DisguiseClients.KIMI_CODE_CLI, DisguiseClients.officialClientForProvider("kimiCode"))
+        assertNull(DisguiseClients.officialClientForProvider("gateway"))
+        assertNull(DisguiseClients.officialClientForProvider(null))
+    }
+
+    @Test
+    fun `channel dropdown candidates follow the provider family`() {
+        assertEquals(listOf("codex-cli"), DisguiseClients.clientsForProvider("openAI").map { it.id })
+        assertEquals(listOf("claude-code"), DisguiseClients.clientsForProvider("anthropic").map { it.id })
+        assertEquals(listOf("gemini-cli"), DisguiseClients.clientsForProvider("gemini").map { it.id })
+        assertEquals(listOf("codex-cli", "grok-cli"), DisguiseClients.clientsForProvider("xAI").map { it.id })
+        assertEquals(listOf("kimi-code-cli"), DisguiseClients.clientsForProvider("kimiCode").map { it.id })
+        assertEquals(emptyList<String>(), DisguiseClients.clientsForProvider("gateway").map { it.id })
+    }
+
+    @Test
+    fun `CLI kind mapping covers the CliClientFingerprints-backed clients only`() {
+        assertEquals("gemini", DisguiseClients.cliKindFor("gemini-cli"))
+        assertEquals("xai", DisguiseClients.cliKindFor("grok-cli"))
+        assertEquals("kimi", DisguiseClients.cliKindFor("kimi-code-cli"))
+        assertNull(DisguiseClients.cliKindFor("codex-cli"))
+        assertNull(DisguiseClients.cliKindFor("claude-code"))
+        assertNull(DisguiseClients.cliKindFor(null))
     }
 }
