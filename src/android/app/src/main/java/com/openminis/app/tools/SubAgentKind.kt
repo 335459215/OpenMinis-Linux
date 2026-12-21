@@ -93,7 +93,9 @@ object SubAgentKind {
     }
 
     fun requiresWritePaths(kind: String, parallelWriters: Int): Boolean {
-        return normalize(kind) == WORKER && parallelWriters > 1
+        // [T-collab-role-scope] general-purpose 同样可写 → 并行写者一样要声明
+        // write_paths，否则多个 general-purpose 可无隔离写同一目录。
+        return canWrite(kind) && parallelWriters > 1
     }
 
     private val MUTATING_BINS = setOf(

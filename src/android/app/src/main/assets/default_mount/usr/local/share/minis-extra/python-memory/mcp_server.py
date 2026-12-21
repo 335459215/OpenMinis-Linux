@@ -49,8 +49,28 @@ def _alive_pid() -> bool:
         return False
 
 
+def _log(msg: str) -> None:
+    """[T-plugin-hook-visible] Append a line to the hook log (never raise).
+
+    ensure_http used to swallow every failure with a bare ``pass``: the hook
+    was configured "enabled" in hooks.json while nothing listened on the port
+    and the log showed nothing at all. Every failure path now leaves a trace.
+    """
+    try:
+        import time as _t
+        os.makedirs(os.path.dirname(LOG_FILE), exist_ok=True)
+        with open(LOG_FILE, "a", encoding="utf-8") as fh:
+            fh.write("[minis-memory] %s %s\n" % (_t.strftime("%Y-%m-%d %H:%M:%S"), msg))
+    except Exception:
+        pass
+
 def ensure_http() -> None:
-    if _healthy() or _alive_pid():
+    if _healthy():
+        return
+    if _alive_pid():
+        # pid alive but /health did not answer in time: either still starting,
+        # or the pid was reused by an unrelated process (stale pid file).
+        _log("ensure_http: pid file alive but %s not healthy" % HEALTH_URL)
         return
     lock_path = os.path.join(CURRENT, "data", "http.lock")
     try:
@@ -59,6 +79,7 @@ def ensure_http() -> None:
         import fcntl
         fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     except Exception:
+        _log("ensure_http: another process holds the lock, skip spawn")
         return  # 别的进程正在拉起，交给它
     try:
         if _healthy() or _alive_pid():
@@ -89,11 +110,13 @@ def ensure_http() -> None:
                     fh.write(str(proc.pid))
                 return
             if proc.poll() is not None:
+                _log("ensure_http: spawned hook exited early rc=%s" % proc.returncode)
                 return
             import time as _t
             _t.sleep(0.05)
-    except Exception:
-        pass  # never let the hook break MCP stdio
+        _log("ensure_http: spawned hook did not become healthy within 2s (%s)" % HEALTH_URL)
+    except Exception as e:  # noqa: BLE001
+        _log("ensure_http: spawn failed: %r" % (e,))  # never let the hook break MCP stdio
     finally:
         try:
             lock.close()

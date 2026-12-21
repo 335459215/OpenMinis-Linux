@@ -143,6 +143,7 @@ fun MemoryManagementScreen(
             )
         }
         EmbeddingRecallSection()
+        HookPluginStatusSection()
         Spacer(modifier = Modifier.height(16.dp))
 
         if (files.isEmpty()) {
@@ -635,6 +636,51 @@ private fun AppNotesSection() {
                     Text(stringResource(R.string.settings_app_notes_cancel))
                 }
             },
+        )
+    }
+}
+
+/**
+ * [T-plugin-hook-visible] The local memory HTTP hook is configured in
+ * hooks.json, but a configured hook says nothing about whether the service
+ * is alive. Probe /health once and show the real state instead of letting
+ * the config look "enabled" while every request fails silently.
+ */
+@Composable
+private fun HookPluginStatusSection() {
+    val context = LocalContext.current
+    val endpoints = remember {
+        com.openminis.app.hooks.HookRepository(context).all()
+    }
+    var state by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(Unit) {
+        if (endpoints.isEmpty()) return@LaunchedEffect
+        state = withContext(Dispatchers.IO) {
+            endpoints.any { ep ->
+                runCatching {
+                    val conn = java.net.URL(ep.url + "/health").openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 400
+                    conn.readTimeout = 400
+                    try {
+                        conn.connect()
+                        conn.responseCode == 200
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrDefault(false)
+            }
+        }
+    }
+    if (endpoints.isEmpty()) return
+    SettingsSection {
+        SettingsRow(
+            title = stringResource(R.string.memory_hook_status_title),
+            subtitle = when (state) {
+                null -> stringResource(R.string.memory_hook_status_checking)
+                true -> stringResource(R.string.memory_hook_status_running)
+                else -> stringResource(R.string.memory_hook_status_down)
+            },
+            showDivider = false,
         )
     }
 }

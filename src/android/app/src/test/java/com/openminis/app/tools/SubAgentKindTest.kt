@@ -92,7 +92,8 @@ class SubAgentKindTest {
         assertTrue(SubAgentKind.requiresWritePaths(SubAgentKind.WORKER, 2))
         assertFalse(SubAgentKind.requiresWritePaths(SubAgentKind.WORKER, 1))
         assertFalse(SubAgentKind.requiresWritePaths(SubAgentKind.EXPLORE, 4))
-        assertFalse(SubAgentKind.requiresWritePaths(SubAgentKind.GENERAL, 3))
+        assertTrue("general-purpose can write → parallel writers need write_paths",
+            SubAgentKind.requiresWritePaths(SubAgentKind.GENERAL, 3))
         assertTrue(SubAgentKind.canWrite(SubAgentKind.WORKER))
         assertTrue(SubAgentKind.canWrite(SubAgentKind.GENERAL))
         assertFalse(SubAgentKind.canWrite(SubAgentKind.EXPLORE))

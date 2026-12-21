@@ -383,6 +383,13 @@ internal suspend fun ChatViewModel.runOneSubAgentInner(
                     executeTool = { name, json, callId ->
                         if (SubAgentKind.blocks(effectiveKind, name)) {
                             ToolExecutionResult("Error: $effectiveKind sub-agent cannot use $name.", false)
+                        } else if (com.openminis.app.tools.CollabRoles.byName(context, role)?.toolScope ==
+                            com.openminis.app.tools.SCOPE_READ_ONLY &&
+                            name in com.openminis.app.tools.DispatchAgentsTool.writeToolNames()
+                        ) {
+                            // [T-collab-role-scope] 只读角色（白名单无写工具）硬拒写工具，
+                            // 即使 role= 被 kind=worker 点名也降不回来。
+                            ToolExecutionResult("Error: read-only role $role cannot use $name.", false)
                         } else if (com.openminis.app.tools.CollabRoles.toolsFor(context, role)?.let { name !in it } == true) {
                             ToolExecutionResult("Error: role $role cannot use $name.", false)
                         } else if (agentType != null &&

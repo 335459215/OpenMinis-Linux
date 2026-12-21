@@ -32,7 +32,21 @@ class CollabRolesTest {
     fun architectGetsShellButSecretaryDoesNot() {
         assertTrue("shell_execute" in CollabRoles.toolsFor("架构师")!!)
         assertFalse("shell_execute" in CollabRoles.toolsFor("秘书助理")!!)
-        assertTrue("file_write" in CollabRoles.toolsFor("秘书助理")!!)
+        // [T-collab-role-scope] 4 个语义只读角色不再拿 T_WRITER
+        assertFalse("file_write" in CollabRoles.toolsFor("秘书助理")!!)
+    }
+
+    @Test
+    fun semanticReadOnlyRolesHaveNoWriteToolsAndReadOnlyScope() {
+        for (name in listOf("秘书助理", "产品经理", "前端设计师", "分析员")) {
+            val role = CollabRoles.byName(name)!!
+            for (writeTool in DispatchAgentsTool.writeToolNames()) {
+                assertFalse("$name must not carry $writeTool", writeTool in role.tools)
+            }
+            assertEquals("$name scope", "read_only", role.toolScope)
+        }
+        assertEquals("write", CollabRoles.byName("工程师")!!.toolScope)
+        assertEquals("write", CollabRoles.byName("架构师")!!.toolScope)
     }
 
     @Test
@@ -46,10 +60,13 @@ class CollabRolesTest {
         val filtered = SubAgentKind.filterTools(SubAgentKind.WORKER, tools, "产品经理")
         val names = filtered.map { it.name }.toSet()
         assertTrue("file_read" in names)
-        assertTrue("file_write" in names)
+        assertFalse("read-only role must not see file_write", "file_write" in names)
         assertFalse("shell_execute" in names)
         assertFalse("cronjob" in names)
         assertFalse("spawn_agent" in names)
+        // 写角色仍然看得到写工具
+        val builder = SubAgentKind.filterTools(SubAgentKind.WORKER, tools, "工程师").map { it.name }.toSet()
+        assertTrue("file_write" in builder)
     }
 
     @Test
@@ -67,7 +84,8 @@ class CollabRolesTest {
         val pm = roles.first { it.name == "产品经理" }
         assertFalse("imported roles are customs, not builtins", pm.builtin)
         assertNotNull("builtin reuse: 产品经理 keeps its catalog prompt", pm.prompt)
-        assertTrue("产品经理 is a writer role", pm.tools.contains("file_write"))
+        // [T-collab-role-scope] 产品经理现在是只读角色，复用内置白名单不再带写工具
+        assertFalse("产品经理 is a read-only role", pm.tools.contains("file_write"))
         val qa = roles.first { it.name == "测试工程师" }
         assertTrue("测试工程师 gets builder tools", qa.tools.contains("shell_execute"))
         val intern = roles.first { it.name == "实习生" }

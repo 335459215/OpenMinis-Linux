@@ -58,7 +58,9 @@ object MemorySediment {
         val payload = entry ?: return null
         val today = repository.readFile("${IsoTime.formatLocalDate()}.md")
         if (isDuplicate(payload, today)) return null
-        return repository.writeMemory(payload)
+        // [T-memory-revision-required] revision 必填：内部写入拿当前日志的
+        // revision（空日志时是空日志 token），与 writeMemory 的整段锁对齐。
+        return repository.writeMemory(payload, repository.currentDailyRevision())
     }
 
     /** Convenience: build + record in one call. */

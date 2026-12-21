@@ -82,7 +82,11 @@ def main():
                     name, tool_args = params.get("name"), params.get("arguments") or {}
                     if name == "git_status": text = run(repository, ["status", "--short", "--branch"])
                     elif name == "git_log": text = run(repository, ["log", "--oneline", "-n", str(max(1, min(int(tool_args.get("limit", 20)), 200)))])
-                    elif name == "git_diff": text = run(repository, ["diff", str(tool_args.get("target", ""))] if tool_args.get("target") else ["diff"])
+                    elif name == "git_diff":
+                        target = str(tool_args.get("target") or "")
+                        if target.startswith("-") or "\x00" in target:
+                            raise ValueError("target 不能以 - 开头")
+                        text = run(repository, ["diff", "--", target] if target else ["diff"])
                     else: raise ValueError("未知工具: " + str(name))
                     result = {"content": [{"type": "text", "text": text}], "isError": False}
                 except Exception as exc:

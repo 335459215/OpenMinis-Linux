@@ -2594,7 +2594,7 @@
     <string name="ma_role_name_label">角色名 (spawn_agent 的 role)</string>
     <string name="ma_role_desc_label">一句话描述</string>
     <string name="ma_role_prompt_label">角色提示词 (盯着/不管/该找谁/闭嘴)</string>
-    <string name="ma_role_tools_label">工具白名单 (逗号分隔, 空=不限)</string>
+    <string name="ma_role_tools_label">工具白名单 (逗号分隔, 空=只读默认)</string>
     <string name="ma_role_delete">删除此角色</string>
     <string name="usage_section_models">模型用量</string>
     <string name="usage_summary_window">统计范围：%1$s</string>
@@ -2790,6 +2790,10 @@
     <string name="token_usage_saver_folded">已折叠工具结果</string>
     <string name="token_usage_saver_saved">本轮节省</string>
     <string name="memory_center_overview">概览</string>
+    <string name="memory_hook_status_title">本地记忆 Hook</string>
+    <string name="memory_hook_status_checking">检测中…</string>
+    <string name="memory_hook_status_running">运行中</string>
+    <string name="memory_hook_status_down">未运行 —— 配置的 hook 当前无响应</string>
     <string name="memory_embedding_header">语义召回</string>
     <string name="memory_embedding_toggle">Embedding 语义记忆召回</string>
     <string name="memory_embedding_base_url">嵌入端点地址</string>

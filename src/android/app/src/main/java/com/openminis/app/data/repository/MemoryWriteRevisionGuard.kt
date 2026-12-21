@@ -17,8 +17,8 @@ internal object MemoryWriteRevisionGuard {
      * sees two different diagnoses for one mistake and retries blind.
      */
     fun malformedCopy(): String =
-        "Error: revision 格式不正确（应为 YYYY-MM-DD:hash16，即 memory_get 返回的当前日志 revision）。" +
-            "请原样传入，或省略 revision 参数即可追加。"
+        "Error: revision 必填且须为 YYYY-MM-DD:hash16（memory_get 返回的当前日志 revision）。" +
+            "请先 memory_get，再把返回的 revision 原样传入。"
 
     /**
      * The refusal message for a rejected [expectedRevision], or null when the
@@ -50,11 +50,11 @@ internal object MemoryWriteRevisionGuard {
                     " —— 日期已翻页，不是并发冲突。请先 memory_get 取今天的 revision 再写。"
             } else {
                 "Error: revision ${rejection.revisionDay} 属于前一天的日志，今天是 ${rejection.today}" +
-                    " —— 日期已翻页，不是并发冲突。今天的日志还没有内容，省略 revision 参数即可新建。"
+                    " —— 日期已翻页，不是并发冲突。今天的日志还没有内容，请传 memory_get 返回的空日志 revision 再新建。"
             }
             is MemoryRevision.Rejection.NoLogToday ->
-                return "Error: 今天的日志（${rejection.fileName}）还不存在，没有可校验的 revision。" +
-                    "省略 revision 参数即可新建。"
+                return "Error: 今天的日志（${rejection.fileName}）还不存在，传入的 revision 与空日志不匹配。" +
+                    "请传 memory_get 返回的空日志 revision（YYYY-MM-DD:e3b0c44298fc1c14）再新建。"
         }
         // [T-memory-revision-degenerate-inputs] Full-equality comparison via
         // [MemoryRevision.hashMatches]: the guard's hashOf produces the FULL

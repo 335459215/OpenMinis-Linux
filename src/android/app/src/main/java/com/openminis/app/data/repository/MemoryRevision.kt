@@ -33,6 +33,17 @@ internal object MemoryRevision {
     private val DAY_SHAPE = Regex("""\d{4}-\d{2}-\d{2}""")
     private val HASH_SHAPE = Regex("""[0-9a-f]{16}""")
 
+    /**
+     * [T-memory-revision-empty-token] sha256("") 的前 16 位 —— 空日志的
+     * revision 哈希段。今天还没有日志（或文件为空）时，memory_get 返回
+     * `day:EMPTY_LOG_HASH`，memory_write 必须原样带回它才能新建；
+     * 这样「revision 必填」与「首次写入」不冲突。
+     */
+    val EMPTY_LOG_HASH: String = Digest.sha256Hex("").take(HASH_CHARS)
+
+    /** 今天还没有内容的合法 revision：`YYYY-MM-DD:<EMPTY_LOG_HASH>`。 */
+    fun emptyLogToken(day: String): String = "$day$SEPARATOR$EMPTY_LOG_HASH"
+
     /** `2026-11-20:ca9639251e3d29e3` — the canonical token for [day] + [content]. */
     fun token(day: String, content: String): String =
         "$day$SEPARATOR" + Digest.sha256Hex(content).take(HASH_CHARS)
@@ -119,7 +130,11 @@ internal object MemoryRevision {
             if (parsed.day != day) return Rejection.DayRolledOver(parsed.day, day, dayFileExists)
         }
         if (!HASH_SHAPE.matches(parsed.hash)) return Rejection.Malformed(revision)
-        if (!dayFileExists) return Rejection.NoLogToday(fileName)
+        if (!dayFileExists) {
+            // 空日志 token（sha256("") 前缀）放行：guard 随后拿 hashOf("") 与它做
+            // 全等比较，天然一致；其它哈希仍判 NoLogToday。
+            return if (parsed.hash == EMPTY_LOG_HASH) null else Rejection.NoLogToday(fileName)
+        }
         return null
     }
 }

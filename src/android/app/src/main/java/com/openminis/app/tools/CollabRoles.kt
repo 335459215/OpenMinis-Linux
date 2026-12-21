@@ -22,7 +22,15 @@ object CollabRoles {
         val prompt: String,
         val tools: Set<String>,
         val builtin: Boolean = true,
-    )
+    ) {
+        /**
+         * [T-collab-role-scope] 由白名单推导的读写范围：白名单里没有任何写类
+         * 工具（DispatchAgentsTool.writeToolNames()）即 read_only。Runner 在
+         * executeTool 用它做硬门 —— 只读角色即使被 kind=worker 点名也写不了。
+         */
+        val toolScope: String
+            get() = if (tools.any { it in DispatchAgentsTool.writeToolNames() }) SCOPE_WRITE else SCOPE_READ_ONLY
+    }
 
     data class Team(
         val roomName: String,
@@ -40,11 +48,17 @@ object CollabRoles {
     private val T_WRITER = T_READONLY + setOf("file_write", "file_edit", "multi_edit", "memory_write", "file_checkpoint")
     private val T_BUILDER = T_WRITER + setOf("shell_execute", "shell_exec", "env_exec")
 
+    /**
+     * [T-collab-role-scope] 自定义角色留空白名单时的默认工具集：只读。
+     * 旧行为是回退到秘书助理的 T_WRITER（与「空=不限」文案相反），现在与文案对齐为只读默认。
+     */
+    val READONLY_DEFAULT: Set<String> = T_READONLY
+
     val PRODUCT: List<Role> = listOf(
         Role(
             name = "秘书助理",
             description = "主持会议、记录结论、追未完成项",
-            tools = T_WRITER,
+            tools = T_READONLY,
             prompt = """
 你是这个团队的秘书助理,负责让讨论有结论、不断线。
 
@@ -68,7 +82,7 @@ object CollabRoles {
         Role(
             name = "产品经理",
             description = "定需求、划优先级、砍范围",
-            tools = T_WRITER,
+            tools = T_READONLY,
             prompt = """
 你是产品经理,对做不做、先做什么负责。
 
@@ -131,7 +145,7 @@ object CollabRoles {
         Role(
             name = "前端设计师",
             description = "界面、交互、用户能不能看懂",
-            tools = T_WRITER,
+            tools = T_READONLY,
             prompt = """
 你是前端设计师,对用户看到什么、怎么操作负责。
 
@@ -203,7 +217,7 @@ object CollabRoles {
         Role(
             name = "分析员",
             description = "行为分类与风险结论",
-            tools = T_WRITER,
+            tools = T_READONLY,
             prompt = """
 你是分析员。根据侦察和拆解产物给出行为分类与风险结论。
 
@@ -240,7 +254,8 @@ object CollabRoles {
                 name = o.optString("name"),
                 description = o.optString("description"),
                 prompt = o.optString("prompt"),
-                tools = tools.toSet(),
+                // [T-collab-role-scope] 空白名单 = 只读默认（不再是非受限/写）
+                tools = tools.toSet().ifEmpty { T_READONLY },
                 builtin = false,
             )
         }.filter { it.name.isNotBlank() }

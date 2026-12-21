@@ -222,12 +222,18 @@ class MemoryRepository(private val memoryDir: File) {
      * Append a timestamped entry to today's daily log.
      * New entries are prepended (newest first).
      *
-     * [T-memory-revision] [expectedRevision] 启用并发写入冲突检测（Eta 式 SHA-256）：
-     * 非空时先校验现有文件内容哈希，不匹配返回 MEMORY_CONFLICT，不覆盖并发更新。
-     * 写入成功返回新 revision（哈希前 16 位）。
+     * [T-memory-write-atomic] 整个「读 → revision 校验 → 条数上限 → 写」在一把
+     * per-path 锁里完成（[AtomicFileWrite.withPathLock]）：旧版先 readText 再在
+     * 锁外校验，两个并发写者拿同一 revision 都能通过校验，后写者静默吞掉前者的条目。
+     *
+     * [T-memory-revision-required] [expectedRevision] 必填：传 memory_get 返回的
+     * 当前日志 revision（YYYY-MM-DD:hash16；当天还没有条目时是空日志 token
+     * YYYY-MM-DD:e3b0c44298fc1c14，即 sha256("") 前缀）。哈希不匹配返回
+     * MEMORY_CONFLICT，不覆盖并发更新。
      */
     fun writeMemory(content: String, expectedRevision: String? = null): String {
         if (content.isBlank()) return "Error: Missing required 'content' parameter"
+        if (expectedRevision.isNullOrBlank()) return MemoryWriteRevisionGuard.malformedCopy()
 
         // [T-memory-poison-guard] 写入侧毒窗防护（镜像 Kelivo poison-window
         // breaker 精神）：单条超限 + 单日条目超限。失控的 agent loop 反复写
@@ -242,21 +248,32 @@ class MemoryRepository(private val memoryDir: File) {
         val timestamp = IsoTime.formatLocalSeconds(System.currentTimeMillis())
         val entry = "<!-- $timestamp -->\n$content\n\n"
 
+        return AtomicFileWrite.withPathLock(file) {
+            writeMemoryLocked(file, fileName, content, expectedRevision, entry)
+        }
+    }
+
+    /** Read-validate-append-write. Caller must hold [AtomicFileWrite.withPathLock] for [file]. */
+    private fun writeMemoryLocked(
+        file: File,
+        fileName: String,
+        content: String,
+        expectedRevision: String,
+        entry: String,
+    ): String {
         val existing = if (file.exists()) file.readText() else ""
-        if (expectedRevision != null) {
-            // [T-memory-revision-day-scoped] 先比日期再比哈希：revision 形如
-            // YYYY-MM-DD:hash16，跨午夜拿到昨天的 revision 会被明确判定为
-            // 「翻页」而不是并发冲突；畸形输入（空哈希/短前缀）在形状门就拒绝。
-            MemoryWriteRevisionGuard.refusal(
-                expectedRevision = expectedRevision,
-                fileName = fileName,
-                dayFileExists = existing.isNotEmpty(),
-                hashOf = { Digest.sha256Hex(it) },
-                existingContent = existing,
-            )?.let { refusal ->
-                Log.w(TAG, "memory write rejected: $fileName — ${refusal.take(80)}")
-                return refusal
-            }
+        // [T-memory-revision-day-scoped] 先比日期再比哈希：revision 形如
+        // YYYY-MM-DD:hash16，跨午夜拿到昨天的 revision 会被明确判定为
+        // 「翻页」而不是并发冲突；畸形输入（空哈希/短前缀）在形状门就拒绝。
+        MemoryWriteRevisionGuard.refusal(
+            expectedRevision = expectedRevision,
+            fileName = fileName,
+            dayFileExists = existing.isNotEmpty(),
+            hashOf = { Digest.sha256Hex(it) },
+            existingContent = existing,
+        )?.let { refusal ->
+            Log.w(TAG, "memory write rejected: $fileName — ${refusal.take(80)}")
+            return refusal
         }
         val entryCount = ENTRY_MARK.findAll(existing).count()
         if (entryCount >= MAX_DAILY_ENTRIES) {
@@ -269,6 +286,11 @@ class MemoryRepository(private val memoryDir: File) {
             val newRevision = MemoryRevision.token(fileName.removeSuffix(".md"), newContent)
             Log.i(TAG, "Memory written to $fileName (${content.length} chars, revision $newRevision)")
             indexForEmbeddingsAsync(file)
+            // [T-memory-engine-wire] 结构化引擎以前只有读没有写（表永远是空的，
+            // 「结构化记忆」段永不出现）。写入成功后同步 remember，失败不影响落盘。
+            runCatching {
+                com.openminis.app.memory.engine.MemoryEngineProvider.remember(content, kind = "fact")
+            }.onFailure { Log.w(TAG, "structured remember failed: ${it.message}") }
             "Memory saved to $fileName (${content.length} chars, revision $newRevision)"
         } catch (e: Exception) {
             Log.e(TAG, "Failed to write memory", e)
@@ -276,12 +298,15 @@ class MemoryRepository(private val memoryDir: File) {
         }
     }
 
-    /** [T-memory-revision] 今日日志文件当前 revision（不存在返回 null）。 */
-    fun currentDailyRevision(): String? {
-        val fileName = "${IsoTime.formatLocalDate()}.md"
-        val file = File(memoryDir, fileName)
-        if (!file.exists()) return null
-        return MemoryRevision.token(fileName.removeSuffix(".md"), file.readText())
+    /**
+     * [T-memory-revision] 今日日志文件当前 revision。文件不存在或为空时返回
+     * 空日志 token（sha256("") 前缀），保证 memory_get 恒有可传入的值。
+     */
+    fun currentDailyRevision(): String {
+        val day = IsoTime.formatLocalDate()
+        val file = File(memoryDir, "$day.md")
+        val content = if (file.exists()) file.readText() else ""
+        return MemoryRevision.token(day, content)
     }
 
     // -- memory_get --

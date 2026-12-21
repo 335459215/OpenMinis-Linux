@@ -22,7 +22,7 @@ import tempfile
 MAX_OUTPUT_CHARS = 60000  # 单次工具输出上限，防止海量日志撑爆上下文
 
 
-def run(cmd, timeout=600):
+def run(cmd, timeout=600, env=None):
     """执行沙箱命令，返回 (ok, output)。"""
     try:
         proc = subprocess.run(
@@ -30,6 +30,7 @@ def run(cmd, timeout=600):
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=env,
         )
         out = (proc.stdout or "") + (proc.stderr or "")
         return proc.returncode == 0, truncate(out.strip())
@@ -158,6 +159,9 @@ def tool_sign_apk(args):
     require_tool("apksigner")
     require_tool("keytool")
 
+    # 调试密钥库口令可由环境变量覆盖（默认值仅用于本机调试库，不是生产凭据）；
+    # 口令走环境变量而不是写死在 argv 里，避免进程列表把口令暴露给同机进程。
+    debug_pass = os.environ.get("MINIS_APKTOOL_KEY_PASS", "minis123")
     keystore = os.path.expanduser("~/.minis-debug.keystore")
     if not os.path.isfile(keystore):
         ok, out = run([
@@ -166,7 +170,7 @@ def tool_sign_apk(args):
             "-alias", "minis",
             "-keyalg", "RSA", "-keysize", "2048",
             "-validity", "10000",
-            "-storepass", "minis123", "-keypass", "minis123",
+            "-storepass", debug_pass, "-keypass", debug_pass,
             "-dname", "CN=Minis Debug, OU=Minis, O=Minis, C=CN",
         ])
         if not ok:
@@ -178,14 +182,21 @@ def tool_sign_apk(args):
         ok, out = run(["zipalign", "-f", "4", apk_path, aligned])
         if not ok:
             return False, out
-        ok, out = run([
-            "apksigner", "sign",
-            "--ks", keystore,
-            "--ks-pass", "pass:minis123",
-            "--key-pass", "pass:minis123",
-            "--out", output_apk,
-            aligned,
-        ])
+        # apksigner 支持从环境变量读口令且不透出到 argv：
+        # 用 env 传递而不是把 pass:xxx 拼进命令行。
+        env = dict(os.environ)
+        env["MINIS_APKTOOL_KEY_PASS"] = debug_pass
+        ok, out = run(
+            [
+                "apksigner", "sign",
+                "--ks", keystore,
+                "--ks-pass", "env:MINIS_APKTOOL_KEY_PASS",
+                "--key-pass", "env:MINIS_APKTOOL_KEY_PASS",
+                "--out", output_apk,
+                aligned,
+            ],
+            env=env,
+        )
         if not ok:
             return False, out
         return True, "签名完成: {}\n(调试密钥库: {})".format(output_apk, keystore)

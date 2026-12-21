@@ -135,7 +135,7 @@ class MemoryRevisionTest {
         assertTrue("names both days", msg.contains("2026-11-19") && msg.contains("2026-11-20"))
         assertTrue("says it is a rollover", msg.contains("翻页"))
         assertTrue("must not claim a concurrent rewrite", !msg.contains("并发更新"))
-        assertTrue("tells the caller to omit revision", msg.contains("省略 revision"))
+        assertTrue("tells the caller to fetch/use the empty-log revision", msg.contains("memory_get") && msg.contains("revision"))
     }
 
     @Test
@@ -312,7 +312,11 @@ class MemoryRevisionTest {
         val dir = java.nio.file.Files.createTempDirectory("memrev-roundtrip").toFile()
         try {
             val repo = MemoryRepository(dir)
-            val first = repo.writeMemory("round-trip entry one", null)
+            val today = com.openminis.app.util.IsoTime.formatLocalDate()
+            // [T-memory-revision-required] revision 必填：首次写入传空日志 token。
+            val emptyToken = MemoryRevision.emptyLogToken(today)
+            assertEquals("memory_get must report the empty-log token", emptyToken, repo.currentDailyRevision())
+            val first = repo.writeMemory("round-trip entry one", emptyToken)
             assertTrue(first.startsWith("Memory saved"))
             val token = Regex("revision (\\d{4}-\\d{2}-\\d{2}:[0-9a-f]{16})").find(first)
                 ?.groupValues?.get(1)
@@ -322,6 +326,69 @@ class MemoryRevisionTest {
                 "the freshly minted revision must be accepted verbatim, got: $second",
                 second.startsWith("Memory saved"),
             )
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    // -- [T-memory-revision-required] revision mandatory + empty-log token ----
+
+    @Test
+    fun `missing revision is refused before any write`() {
+        val dir = java.nio.file.Files.createTempDirectory("memrev-missing").toFile()
+        try {
+            val repo = MemoryRepository(dir)
+            val msg = repo.writeMemory("entry without revision", null)
+            assertEquals(MemoryWriteRevisionGuard.malformedCopy(), msg)
+            assertEquals("no log file may be created", 0, dir.listFiles()?.count { it.name.endsWith(".md") } ?: 0)
+            val blank = repo.writeMemory("entry without revision", "   ")
+            assertEquals(MemoryWriteRevisionGuard.malformedCopy(), blank)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `empty-log token passes only for an empty log`() {
+        // Empty log → EMPTY_LOG_HASH matches hashOf("") and the guard lets it through.
+        assertNull(
+            MemoryWriteRevisionGuard.refusal(
+                expectedRevision = "2026-11-20:" + MemoryRevision.EMPTY_LOG_HASH,
+                fileName = "2026-11-20.md",
+                dayFileExists = false,
+                hashOf = { "e3b0c44298fc1c14" },
+                existingContent = "",
+            ),
+        )
+        assertEquals("sha256('') prefix", "e3b0c44298fc1c14", MemoryRevision.EMPTY_LOG_HASH)
+        // Once the log has content, the same token is a stale-revision conflict.
+        val conflict = MemoryWriteRevisionGuard.refusal(
+            expectedRevision = "2026-11-20:" + MemoryRevision.EMPTY_LOG_HASH,
+            fileName = "2026-11-20.md",
+            dayFileExists = true,
+            hashOf = { "0123456789abcdef" },
+            existingContent = "someone wrote this first",
+        )
+        requireNotNull(conflict)
+        assertTrue(conflict.contains("MEMORY_CONFLICT"))
+    }
+
+    @Test
+    fun `a stale revision cannot silently overwrite a concurrent write`() {
+        // [T-memory-write-atomic] Two writers sharing one revision: the first
+        // lands, the second must be refused with MEMORY_CONFLICT — the lock
+        // makes read-validate-write atomic, and the hash re-check sees the change.
+        val dir = java.nio.file.Files.createTempDirectory("memrev-concurrent").toFile()
+        try {
+            val repo = MemoryRepository(dir)
+            val emptyToken = MemoryRevision.emptyLogToken(com.openminis.app.util.IsoTime.formatLocalDate())
+            val first = repo.writeMemory("writer A", emptyToken)
+            assertTrue(first.startsWith("Memory saved"))
+            val second = repo.writeMemory("writer B", emptyToken)
+            assertTrue("second writer with the same revision must conflict: $second", second.contains("MEMORY_CONFLICT"))
+            val log = repo.readFile(com.openminis.app.util.IsoTime.formatLocalDate() + ".md")
+            assertTrue("writer A's entry must survive", log.contains("writer A"))
+            assertTrue("writer B must not have landed", !log.contains("writer B"))
         } finally {
             dir.deleteRecursively()
         }

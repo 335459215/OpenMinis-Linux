@@ -143,6 +143,23 @@ object AtomicFileWrite {
     }
 
     /**
+     * [T-memory-write-atomic] Run a read-modify-write on [file] under the same
+     * per-path lock [write] takes (reentrant, so a writeTextAtomic inside the
+     * block is safe). Without this, a caller that reads → validates a revision
+     * → writes has a TOCTOU window: two writers sharing one revision both pass
+     * validation and the later write silently drops the earlier entry.
+     */
+    fun <T> withPathLock(file: File, block: () -> T): T {
+        val lock = lockFor(file)
+        lock.lock()
+        try {
+            return block()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /**
      * Move [tmp] onto [file] without deleting [file] first. A failed rename
      * copies over the destination; if that also fails the previous bytes stay.
      */

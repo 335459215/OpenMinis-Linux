@@ -763,7 +763,7 @@ private fun CollabRoleEditDialog(
                         name = name.trim(),
                         description = description.trim(),
                         prompt = prompt.trim(),
-                        tools = if (toolSet.isEmpty()) com.openminis.app.tools.CollabRoles.ALL.first().tools else toolSet,
+                        tools = if (toolSet.isEmpty()) com.openminis.app.tools.CollabRoles.READONLY_DEFAULT else toolSet,
                         builtin = false,
                     ),
                 )

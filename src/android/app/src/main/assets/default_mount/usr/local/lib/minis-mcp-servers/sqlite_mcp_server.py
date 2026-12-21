@@ -2,8 +2,10 @@
 """Small stdio MCP server for SQLite, with no third-party dependencies."""
 import argparse
 import json
+import os
 import sqlite3
 import sys
+import urllib.parse
 
 PROTOCOL_VERSION = "2025-06-18"
 
@@ -27,15 +29,34 @@ def tool_specs():
     ]
 
 
+def _open_ro(db_path):
+    """Open the database in true read-only mode (mode=ro).
+
+    The SQL-prefix gate was not enough: `WITH x AS (...) DELETE ...` starts
+    with WITH and executed a real delete; `PRAGMA writable_schema=ON` flips a
+    connection-level switch. mode=ro makes SQLite itself refuse any write.
+    """
+    uri = "file:" + urllib.parse.quote(os.path.abspath(db_path)) + "?mode=ro"
+    db = sqlite3.connect(uri, uri=True)
+    db.row_factory = sqlite3.Row
+    return db
+
+
 def call_tool(db_path, name, args):
+    if name == "read_query":
+        query = str(args.get("query", "")).strip()
+        if not query.lower().startswith(("select", "with", "pragma", "explain")):
+            raise ValueError("read_query 只允许 SELECT/WITH/PRAGMA/EXPLAIN")
+        if "\x00" in query:
+            raise ValueError("query 含非法空字符")
+        db = _open_ro(db_path)
+        try:
+            rows = [dict(row) for row in db.execute(query)]
+        finally:
+            db.close()
+        return json.dumps(rows, ensure_ascii=False)
     with sqlite3.connect(db_path) as db:
         db.row_factory = sqlite3.Row
-        if name == "read_query":
-            query = str(args.get("query", "")).strip()
-            if not query.lower().startswith(("select", "with", "pragma", "explain")):
-                raise ValueError("read_query 只允许 SELECT/WITH/PRAGMA/EXPLAIN")
-            rows = [dict(row) for row in db.execute(query)]
-            return json.dumps(rows, ensure_ascii=False)
         if name == "write_query":
             query = str(args.get("query", "")).strip()
             if not query or query.lower().startswith(("select", "pragma")):
