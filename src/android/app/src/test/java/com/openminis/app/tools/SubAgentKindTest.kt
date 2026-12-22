@@ -85,6 +85,9 @@ class SubAgentKindTest {
         assertTrue(SubAgentKind.isSpawnTool("dispatch_agents"))
         assertTrue(SubAgentKind.isSpawnTool("wolfpack_run"))
         assertTrue(SubAgentKind.blocks(SubAgentKind.WORKER, "dispatch_agents"))
+        // [T-tool-sets-unified] The plan board belongs to the coordinator only.
+        assertTrue(SubAgentKind.blocks(SubAgentKind.WORKER, AgentPlanTool.NAME))
+        assertTrue(SubAgentKind.blocks(SubAgentKind.EXPLORE, AgentPlanTool.NAME))
     }
 
     @Test

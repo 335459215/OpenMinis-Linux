@@ -8,7 +8,6 @@ import com.openminis.app.text.BoundedText
 import com.openminis.app.logging.AppLogger
 import com.openminis.app.tools.AtomicFileWrite
 import java.io.File
-import java.io.IOException
 import com.openminis.app.util.Digest
 import com.openminis.app.util.IsoTime
 
@@ -47,6 +46,19 @@ class MemoryRepository(private val memoryDir: File) {
      */
     internal fun fileFingerprint(file: File): String? {
         if (!file.exists()) return null
+        val mtime = file.lastModified()
+        val length = file.length()
+        val stat = "$mtime:$length"
+        // [T-prompt-cache-fastpath] Reuse the last digest while the stat is
+        // unchanged and it was captured > STAT_TRUST_GRACE_MS after mtime
+        // (files touched inside the grace window are always re-hashed).
+        val path = file.path
+        val capturedAt = System.currentTimeMillis()
+        fpMemo[path]?.let { memo ->
+            if (memo.stat == stat && mtime + STAT_TRUST_GRACE_MS <= memo.capturedAt) {
+                return "$mtime:$length:${memo.digest}"
+            }
+        }
         val digest = runCatching {
             val md = java.security.MessageDigest.getInstance("SHA-256")
             file.inputStream().use { ins ->
@@ -61,13 +73,22 @@ class MemoryRepository(private val memoryDir: File) {
             }
             md.digest().joinToString("") { "%02x".format(it) }.take(16)
         }.getOrDefault("")
-        return "${file.lastModified()}:${file.length()}:$digest"
+        if (fpMemo.size > FP_MEMO_CAP) fpMemo.clear()
+        fpMemo[path] = FpMemo(stat, digest, capturedAt)
+        return "$mtime:$length:$digest"
     }
+
+    private class FpMemo(val stat: String, val digest: String, val capturedAt: Long)
+
+    private val fpMemo = java.util.concurrent.ConcurrentHashMap<String, FpMemo>()
 
     companion object {
         private const val TAG = "MemoryRepository"
         internal const val GLOBAL_FILE = "GLOBAL.md"
         private const val HASH_CAP_BYTES = 256 * 1024
+        /** [T-prompt-cache-fastpath] A cached digest is trusted only when it was taken this long after the file's mtime. */
+        private const val STAT_TRUST_GRACE_MS = 2_000L
+        private const val FP_MEMO_CAP = 512
 
         /**
          * [T-global-md-seed] Default GLOBAL.md content for first-run seeding.
@@ -187,6 +208,9 @@ class MemoryRepository(private val memoryDir: File) {
             "(?m)^<!-- \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} -->\\s*$"
         )
 
+        /** Entry marker line used by the revoke/edit scanners (precompiled once). */
+        private val EDIT_MARKER = Regex("""<!-- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} -->\n""")
+
         /** 当日日志里已有的条目数（供沙箱侧配额闸门复用）。 */
         fun dailyEntryCount(dir: File): Int {
             val file = File(dir, IsoTime.formatLocalDate() + ".md")
@@ -231,6 +255,10 @@ class MemoryRepository(private val memoryDir: File) {
      * YYYY-MM-DD:e3b0c44298fc1c14，即 sha256("") 前缀）。哈希不匹配返回
      * MEMORY_CONFLICT，不覆盖并发更新。
      */
+
+    /** [T-memory-edit-cap] Single literal shared by writeMemory and replaceEntryBody. */
+    private fun entryTooLongMessage(bytes: Int): String = "Error: 记忆条目过长（$bytes 字节，上限 $MAX_ENTRY_BYTES）。请精简为要点再写。"
+
     fun writeMemory(content: String, expectedRevision: String? = null): String {
         if (content.isBlank()) return "Error: Missing required 'content' parameter"
         if (expectedRevision.isNullOrBlank()) return MemoryWriteRevisionGuard.malformedCopy()
@@ -240,7 +268,7 @@ class MemoryRepository(private val memoryDir: File) {
         // memory_write 时，坏窗口不允许永久毒化当日日志。
         val contentBytes = content.toByteArray(Charsets.UTF_8).size
         if (contentBytes > MAX_ENTRY_BYTES) {
-            return "Error: 记忆条目过长（$contentBytes 字节，上限 $MAX_ENTRY_BYTES）。请精简为要点再写。"
+            return entryTooLongMessage(contentBytes)
         }
         val fileName = "${IsoTime.formatLocalDate()}.md"
         val file = File(memoryDir, fileName)
@@ -276,6 +304,13 @@ class MemoryRepository(private val memoryDir: File) {
             return refusal
         }
         val entryCount = ENTRY_MARK.findAll(existing).count()
+        // [T-memory-write-dedupe] Whole-body equality (not substring) so a
+        // repeated memory_write is skipped instead of burning a daily slot.
+        if (entryCount > 0 && dailyEntryBodies(existing).any { it == content.trim() }) {
+            val current = MemoryRevision.token(fileName.removeSuffix(".md"), existing)
+            Log.i(TAG, "Memory write skipped: duplicate content in $fileName")
+            return "Memory saved already in $fileName (duplicate skipped, revision $current)"
+        }
         if (entryCount >= MAX_DAILY_ENTRIES) {
             return "Error: 今日记忆已达上限（$MAX_DAILY_ENTRIES 条）。旧的按日归档，明日自动开始新日志；请精简而不是继续追加。"
         }
@@ -296,6 +331,19 @@ class MemoryRepository(private val memoryDir: File) {
             Log.e(TAG, "Failed to write memory", e)
             "Error writing memory: ${e.message}"
         }
+    }
+
+    /** Bodies of the timestamped entries in [log], trimmed, in file order. */
+    private fun dailyEntryBodies(log: String): List<String> {
+        val marks = ENTRY_MARK.findAll(log).toList()
+        if (marks.isEmpty()) return emptyList()
+        val bodies = ArrayList<String>(marks.size)
+        for ((i, m) in marks.withIndex()) {
+            val start = m.range.last + 1
+            val end = marks.getOrNull(i + 1)?.range?.first ?: log.length
+            bodies.add(log.substring(start, end).trim())
+        }
+        return bodies
     }
 
     /**
@@ -619,7 +667,7 @@ class MemoryRepository(private val memoryDir: File) {
     fun revokeEntry(writtenContent: String): EntryMutationResult {
         val trimmedTarget = writtenContent.trim()
         val candidates = candidateDateStrings()
-        val markerRegex = Regex("""<!-- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} -->\n""")
+        val markerRegex = EDIT_MARKER
 
         for (dateStr in candidates) {
             val file = File(memoryDir, "$dateStr.md")
@@ -658,8 +706,12 @@ class MemoryRepository(private val memoryDir: File) {
     fun replaceEntryBody(oldContent: String, newContent: String): EntryMutationResult {
         val trimmedOld = oldContent.trim()
         val trimmedNew = newContent.trim()
+        // [T-memory-edit-cap] Same 8 KB per-entry ceiling as writeMemory — an
+        // edited entry could otherwise grow past MAX_ENTRY_BYTES unchecked.
+        val newBytes = trimmedNew.toByteArray(Charsets.UTF_8).size
+        if (newBytes > MAX_ENTRY_BYTES) return EntryMutationResult.IOError(entryTooLongMessage(newBytes))
         val candidates = candidateDateStrings()
-        val markerRegex = Regex("""<!-- \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} -->\n""")
+        val markerRegex = EDIT_MARKER
 
         for (dateStr in candidates) {
             val file = File(memoryDir, "$dateStr.md")
@@ -745,49 +797,4 @@ class MemoryRepository(private val memoryDir: File) {
         }
         return result
     }
-}
-
-/**
- * Atomic write: `.tmp` sibling plus rename, with a copy fallback.
- *
- * Memory files are read on every system-prompt build, including while a
- * memory_write or a Settings save is in flight. A plain writeText leaves a
- * window in which a concurrent reader sees a truncated or empty file — and
- * the readers here treat empty as "nothing to inject", so one unlucky turn
- * silently dropped the user's global rules or diary entry. Rename is atomic
- * on every filesystem this app writes to.
- *
- * Delegates to [AtomicFileWrite] (per-path lock, short-write detection, post-write re-read verify);
- * its copy-over covers the old rename-failed writeText fallback, null surfaces as the same IOException.
- *
- * Top-level rather than a member so the companion-object seeding path and the
- * instance save paths share one implementation.
- */
-internal fun writeTextAtomic(file: File, content: String) {
-    if (AtomicFileWrite.write(file, content, temp = File(file.parentFile, "${file.name}.tmp")) == null) {
-        throw IOException("atomic write failed for ${file.name}")
-    }
-}
-
-/**
- * Read with one retry, warning when both attempts fail.
- *
- * A single failed read used to collapse to "" and then to "no fragment", i.e.
- * the source vanished from the system prompt with no trace in any log — the
- * intermittent "persona / global rules stopped applying" report. The retry
- * absorbs transient IO failures; the warning makes a persistent one visible
- * instead of invisible.
- */
-internal fun readTextResilient(file: File, what: String): String? {
-    var last: Exception? = null
-    for (attempt in 0..1) {
-        try {
-            return file.readText()
-        } catch (e: Exception) {
-            last = e
-            if (attempt == 0) Thread.sleep(20)
-        }
-    }
-    Log.w("MemoryRepository", "$what: read failed twice for ${file.name}: ${last?.message}")
-    return null
 }

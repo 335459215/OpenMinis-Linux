@@ -16,10 +16,13 @@ class MultiAgentSettingsTest {
     }
 
     @Test
-    fun clampTurns_defaultsToSixtyRange() {
-        assertEquals(1, MultiAgentSettings.clampTurns(0))
-        assertEquals(12, MultiAgentSettings.clampTurns(12))
-        assertEquals(60, MultiAgentSettings.clampTurns(99))
+    fun subagentTurnsHaveOneSourceOfTruth() {
+        // [T-tool-sets-unified] The repo no longer carries a second 1..60
+        // clamp; the user-facing cap is ToolLimitPrefs (10..200, default 200).
+        assertEquals(10, ToolLimitPrefs.clampTurns(0))
+        assertEquals(12, ToolLimitPrefs.clampTurns(12))
+        assertEquals(200, ToolLimitPrefs.clampTurns(99_000))
+        assertEquals(ToolLimitPrefs.DEFAULT_SUBAGENT_MAX_TURNS, ToolLimitPrefs.subagentMaxTurns())
     }
 
     @Test

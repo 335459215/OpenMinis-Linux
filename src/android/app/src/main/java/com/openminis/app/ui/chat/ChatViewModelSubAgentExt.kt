@@ -225,7 +225,16 @@ internal suspend fun ChatViewModel.executeRunSubAgent(
             )
             subAgentDepth.set(0)
         }
-        val spawns = parseSubAgentBatch(argsJson, com.openminis.app.data.ToolLimitPrefs.subagentMaxTurns())
+        val (spawns, requestedTasks) = parseSubAgentBatchReport(
+            argsJson, com.openminis.app.data.ToolLimitPrefs.subagentMaxTurns(),
+        )
+        val droppedTasks = (requestedTasks - spawns.size).coerceAtLeast(0)
+        val droppedNote = if (droppedTasks > 0) {
+            "\nNote: tasks[] requested $requestedTasks lanes but only ${spawns.size} were dispatched " +
+                "(cap ${MultiAgentSettings.MAX_CONCURRENT}); $droppedTasks were NOT run — dispatch them again in the next call."
+        } else {
+            ""
+        }
         if (spawns.isEmpty()) {
             return ToolExecutionResult(
                 if (argsJson.isBlank() || !argsJson.trim().startsWith("{"))
@@ -279,7 +288,7 @@ internal suspend fun ChatViewModel.executeRunSubAgent(
             },
         )
         if (detached) {
-            return launchDetachedSubAgentBatch(
+            val detachedResult = launchDetachedSubAgentBatch(
                 batch = batch,
                 ownerSession = ownerSession,
                 spawns = spawns,
@@ -288,6 +297,8 @@ internal suspend fun ChatViewModel.executeRunSubAgent(
                 sem = sem,
                 sharedBudget = sharedBudget,
             )
+            return if (droppedNote.isEmpty()) detachedResult
+            else detachedResult.copy(output = detachedResult.output + droppedNote)
         }
         if (spawns.size == 1) {
             val total = waveSize.coerceAtLeast(1)
@@ -441,8 +452,8 @@ private fun ChatViewModel.launchDetachedSubAgentBatch(
                 "$summary\n\n" +
                 "They are running now; this call did NOT wait for them. Continue with other work, then " +
                 "call check_agent with dispatch_id=${batch.id.take(8)} — op=status for a snapshot, " +
-                "op=await to block until they finish, op=collect for their reports. Each lane is also " +
-                "filed on the agent_plan board, so progress survives an interruption.",
+                "op=await to block until they finish, op=collect for their reports. Lanes are NOT auto-filed " +
+                "on the agent_plan board — call agent_plan op=replace yourself if you want them tracked there.",
             success = true,
             toolTitle = "后台子代理 ${spawns.size}",
         )

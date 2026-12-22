@@ -31,27 +31,9 @@ object SubAgentKind {
     // SubAgentRunner only enforces its own ABSOLUTE_MAX_TURNS runaway guard.
     const val MAX_TURNS = SubAgentRunner.ABSOLUTE_MAX_TURNS
 
-    private val READ_ONLY_ALLOW = setOf(
-        "file_read",
-        "web_search",
-        "search_sessions",
-        "read_session",
-        "memory_get",
-        "read_image",
-        "browser_use",
-        // grep_source is read-only source recon — exactly what explore/plan are
-        // for, so it must be allowed here or those kinds lose their best lookup.
-        GrepSourceTool.NAME,
-        CodeGraphTool.NAME,
-        GrepTool.NAME,
-        GlobTool.NAME,
-        ListDirTool.NAME,
-        "shell_execute",
-        "shell_exec",
-        "env_exec",
-        WebFetchTool.NAME,
-        ExecuteCodeTool.NAME,
-    )
+    // [T-tool-sets-unified] Single source of truth lives in [SubagentToolSets];
+    // read_image / execute_code / read-only shell all come from the shared set.
+    private val READ_ONLY_ALLOW = SubagentToolSets.READ_ONLY_WITH_SHELL
 
     private val ALWAYS_DENY = setOf(
         RUN_SUBAGENT,
@@ -65,6 +47,9 @@ object SubAgentKind {
         CronJobTool.NAME,
         DispatchAgentsTool.NAME,
         WolfpackTool.NAME,
+        // The plan board is the parent session's coordination surface: a
+        // sub-agent that rewrote it would race the coordinator's own writes.
+        AgentPlanTool.NAME,
     )
 
     fun isSpawnTool(name: String): Boolean {

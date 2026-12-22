@@ -92,51 +92,26 @@ internal object MemoryDailyGate {
     fun gateKeywords(query: String?): Set<String> {
         val trimmed = query?.trim().orEmpty()
         if (trimmed.isEmpty()) return MemoryRepository.DIAG_TASK_KEYWORDS.toSet()
-        val lower = trimmed.lowercase()
-        val tokens = LinkedHashSet<String>()
-        // Latin/digit words, engine-style: >= 2 chars, stopwords dropped.
-        for (match in Regex("[a-z0-9]+").findAll(lower)) {
-            val word = match.value
-            if (word.length >= 2 && word.length <= MAX_TOKEN_CHARS &&
-                word !in MemoryRecallEngine.EN_STOPWORDS
-            ) {
-                tokens.add(word)
-                if (tokens.size >= MAX_GATE_TOKENS) return tokens
-            }
-        }
-        // CJK 2-grams over contiguous CJK runs, skipping grams made solely of
-        // function characters (same stop-char set the recall engine uses).
-        val run = StringBuilder()
-        fun flushRun() {
-            if (tokens.size < MAX_GATE_TOKENS && run.length >= 2) {
-                for (i in 0..run.length - 2) {
-                    val gram = run.substring(i, i + 2)
-                    if (gram[0] in MemoryRecallEngine.CJK_STOP_CHARS &&
-                        gram[1] in MemoryRecallEngine.CJK_STOP_CHARS
-                    ) {
-                        continue
-                    }
-                    tokens.add(gram)
-                    if (tokens.size >= MAX_GATE_TOKENS) break
-                }
-            }
-            run.setLength(0)
-        }
-        for (c in lower) {
-            if (c.code in 0x4E00..0x9FFF) {
-                run.append(c)
-                if (run.length > MAX_TOKEN_CHARS) flushRun() // keep runs bounded
-            } else {
-                flushRun()
-            }
-        }
-        flushRun()
-        return tokens
+        // [T-memory-cjk-tokenizer] One shared tokenizer for recall and gate.
+        return CjkTokenizer.keywords(trimmed, maxTokens = MAX_GATE_TOKENS)
     }
 
-    /** Case-insensitive instr hit: any keyword appears anywhere in the content. */
-    fun hits(content: String, keywords: Set<String>): Boolean =
-        keywords.any { content.contains(it, ignoreCase = true) }
+    /**
+     * Case-insensitive hit: any keyword appears in the content.
+     * [T-memory-cjk-tokenizer] Single pass over the content with the shared
+     * tokenizer (was one full `contains` scan per keyword); keywords the
+     * tokenizer cannot produce (multi-char CJK vocabulary terms such as
+     * 未完成 / 下一步 from DIAG_TASK_KEYWORDS) keep the substring fallback.
+     */
+    fun hits(content: String, keywords: Set<String>): Boolean {
+        if (keywords.isEmpty() || content.isEmpty()) return false
+        val vocab = keywords.mapTo(HashSet()) { it.lowercase() }
+        if (CjkTokenizer.matchedTokens(content, vocab).isNotEmpty()) return true
+        return keywords.any { kw ->
+            val lower = kw.lowercase()
+            !CjkTokenizer.isTokenizable(lower) && content.contains(kw, ignoreCase = true)
+        }
+    }
 
     /**
      * Gate + budget the raw window. [today] is only used for readability of

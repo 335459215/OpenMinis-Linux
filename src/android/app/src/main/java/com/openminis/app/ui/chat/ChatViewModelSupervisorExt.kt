@@ -425,7 +425,7 @@ private suspend fun ChatViewModel.runSupervisorSession(
                 },
                 kind = SubAgentKind.WORKER,
                 writePaths = writePaths,
-                maxTurns = multiAgentSettings.subagentMaxTurns.value,
+                maxTurns = com.openminis.app.data.ToolLimitPrefs.subagentMaxTurns(),
                 // [T-thinking-three-faces-unified] Session level clamped to
                 // the worker model's ceiling — the shared
                 // laneSessionThinkingLevel policy, same as spawn lanes.

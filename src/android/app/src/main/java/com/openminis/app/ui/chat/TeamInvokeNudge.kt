@@ -23,17 +23,21 @@ object TeamInvokeNudge {
 
     private val DISPATCH_TOOLS = setOf("spawn_agent", "dispatch_agents", "agent_plan")
 
-    private val nudgedSessions = java.util.Collections.synchronizedMap(
+    // [T-team-invoke-nudge-per-run] Keyed by session AND run generation: the
+    // old session-only key burnt the one nudge for the whole app lifetime, so
+    // a later turn that again did everything alone was never reminded.
+    private val nudgedRuns = java.util.Collections.synchronizedMap(
         object : java.util.LinkedHashMap<String, Boolean>(16, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?) = size > 64
         },
     )
 
-    /** One push per session: marks the session and returns the text, or null when none is owed. */
-    fun nudgeOnce(sessionId: String, toolUseNames: List<String>, mode: String, enabled: Boolean): String? {
-        if (nudgedSessions.containsKey(sessionId)) return null
+    /** One push per run: marks (session, runGeneration) and returns the text, or null when none is owed. */
+    fun nudgeOnce(sessionId: String, toolUseNames: List<String>, mode: String, enabled: Boolean, runGeneration: Long = 0L): String? {
+        val key = "$sessionId#$runGeneration"
+        if (nudgedRuns.containsKey(key)) return null
         val text = nudge(toolUseNames, mode, enabled, 0) ?: return null
-        nudgedSessions[sessionId] = true
+        nudgedRuns[key] = true
         return text
     }
 
@@ -71,6 +75,7 @@ internal suspend fun ChatViewModel.nudgeTeamInvokeFor(
         toolUseNames = names,
         mode = multiAgentSettings.teamInvokeMode.value,
         enabled = multiAgentSettings.enabled.value,
+        runGeneration = activeRun?.generation ?: 0L,
     ) ?: return PlanBoardCloseResult.NONE
     val turnParts = buildTurnParts(allToolBlocks, turnStartBlockIndex, allToolInputs)
     val blockMeta = allToolBlocks.filter { it.kind == "tool_use" }.associateBy { it.id }

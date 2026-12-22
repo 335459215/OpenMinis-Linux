@@ -38,21 +38,19 @@ object CollabRoles {
         val roles: List<Role>,
     )
 
-    private val T_READONLY = setOf(
-        "file_read", "grep_source", "grep", "glob", "list_dir",
-        "web_search", "web_fetch", "memory_get",
-        "search_sessions", "read_session", "browser_use", "code_graph",
-    )
+    // [T-tool-sets-unified] Role whitelists derive from [SubagentToolSets] so
+    // the kind / preset / role intersections no longer drift apart.
+    private val T_READONLY: Set<String> get() = SubagentToolSets.READ_ONLY
     // file_checkpoint rides with the writers: a role that may edit files should
     // also be able to undo its own edit without asking the lead to intervene.
-    private val T_WRITER = T_READONLY + setOf("file_write", "file_edit", "multi_edit", "memory_write", "file_checkpoint")
-    private val T_BUILDER = T_WRITER + setOf("shell_execute", "shell_exec", "env_exec")
+    private val T_WRITER: Set<String> get() = SubagentToolSets.WRITER
+    private val T_BUILDER: Set<String> get() = SubagentToolSets.BUILDER
 
     /**
      * [T-collab-role-scope] 自定义角色留空白名单时的默认工具集：只读。
      * 旧行为是回退到秘书助理的 T_WRITER（与「空=不限」文案相反），现在与文案对齐为只读默认。
      */
-    val READONLY_DEFAULT: Set<String> = T_READONLY
+    val READONLY_DEFAULT: Set<String> = SubagentToolSets.READ_ONLY
 
     val PRODUCT: List<Role> = listOf(
         Role(
@@ -191,7 +189,7 @@ object CollabRoles {
         Role(
             name = "侦察兵",
             description = "摸清包结构、入口、权限,不改文件",
-            tools = T_READONLY + setOf("shell_execute"),
+            tools = SubagentToolSets.RECON,
             prompt = """
 你是侦察兵。只摸结构,不拆、不改。
 

@@ -94,14 +94,14 @@ object DispatchAgentsTool {
         // [GH#530] 未指定工具白名单 = 只读预设的默认范围，而不是“全部工具”。
         // 这堵住了“新建一个没写 tools 的预设 → 继承主会话全部能力”的默认放大。
         val allow = if (type.toolNames.isEmpty()) {
-            if (scopeReadOnly) READ_ONLY_DEFAULT_TOOLS else return SubAgentKind.dedupeByName(tools)
+            if (scopeReadOnly) SubagentToolSets.DEFAULT_READ_ONLY else return SubAgentKind.dedupeByName(tools)
         } else {
             type.toolNames.toSet()
         }
         var filtered = tools.filter { it.name in allow }
         if (scopeReadOnly) {
             // 白名单写漏一个写工具也不能真的放行：scope 是硬约束。
-            filtered = filtered.filter { it.name !in WRITE_TOOLS }
+            filtered = filtered.filter { it.name !in SubagentToolSets.WRITE }
         }
         return SubAgentKind.dedupeByName(filtered)
     }
@@ -118,22 +118,8 @@ object DispatchAgentsTool {
         return if (SubAgentKind.isReadOnly(requested)) requested else SubAgentKind.PLAN
     }
 
-    /**
-     * [GH#530] 只读预设没有显式白名单时的默认工具集：读 + 检索 + 只读 shell。
-     * 与 [SubAgentKind] 的 READ_ONLY_ALLOW 保持一致，但这里只列无副作用的工具。
-     */
-    private val READ_ONLY_DEFAULT_TOOLS = setOf(
-        "file_read", "list_dir", "grep", "grep_source", "glob",
-        "web_search", "web_fetch", "search_sessions", "read_session",
-        "memory_get", "read_image", "browser_use", "code_graph",
-        "shell_execute",
-    )
-
     /** [GH#530] 写类工具（只读 scope 下强制剔除）。 */
-    private val WRITE_TOOLS = setOf(
-        "file_write", "file_edit", "multi_edit", "file_checkpoint",
-        "memory_write", "image_generate", "video_generate",
-    )
+    private val WRITE_TOOLS get() = SubagentToolSets.WRITE
 
     /** [GH#530] 执行期 scope 校验用的写工具集合（只读预设不得调用）。 */
     fun writeToolNames(): Set<String> = WRITE_TOOLS

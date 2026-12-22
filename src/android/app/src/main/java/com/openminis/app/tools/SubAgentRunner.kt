@@ -86,7 +86,9 @@ object SubAgentRunner {
         roleContext: Context? = null,
         temperature: Double? = null,
         tokenBudget: SubAgentTokenBudget? = null,
-        thinkingLevel: ThinkingLevel = ThinkingLevel.ULTRA,
+        // Default is deliberately NOT the top level: every real caller passes the
+        // resolved lane level, and a forgotten argument must not burn max thinking.
+        thinkingLevel: ThinkingLevel = ThinkingLevel.MEDIUM,
         // [T-wave-e-subagent-steer, port upstream 1.16 T-sub-agents-steer]
         // User guidance queued while the lane runs; drained at every turn
         // boundary into a user-role message so the child reads it before its
@@ -494,7 +496,7 @@ object SubAgentRunner {
                         history.add(
                             LLMMessage(
                                 role = LLMMessage.Role.USER,
-                                content = "<budget_warning used=\"$turn/$turns\" force=\"true\">\n" +
+                                content = "<budget_warning turns=\"$turn/$turns\" force=\"true\">\n" +
                                     "You are at the final stretch of your turn budget. STOP calling tools NOW and return your findings so far as your final report in THIS turn — partial results are far more valuable than a perfect result you never submit. Lead with what you already confirmed, then list what is still unverified.\n" +
                                     "</budget_warning>",
                             ),
@@ -505,7 +507,7 @@ object SubAgentRunner {
                         history.add(
                             LLMMessage(
                                 role = LLMMessage.Role.USER,
-                                content = "<budget_warning used=\"$turn/$turns\">\n" +
+                                content = "<budget_warning turns=\"$turn/$turns\">\n" +
                                     "You have used $turn of your $turns turns (~${(frac * 100).toInt()}%). Prioritize finishing: avoid further broad searches, consolidate what you have, and prepare to submit your report.\n" +
                                     "</budget_warning>",
                             ),

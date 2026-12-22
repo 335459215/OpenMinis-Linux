@@ -98,6 +98,12 @@ class MemoryRecallEngine(
         internal const val MAX_HITS_PER_FILE = 2
         private const val RECENCY_WINDOW_DAYS = 30L
         private const val ARCHIVE_AFTER_DAYS = 90L
+
+        /** [T-memory-recall-scan-cap] Only daily logs this recent are scanned at all. */
+        internal const val RECALL_SCAN_AGE_DAYS = 180L
+
+        /** [T-memory-recall-scan-cap] Precompiled once: the old code built a regex per line. */
+        private val DATED_FILE = Regex("(\\d{4}-\\d{2}-\\d{2})\\.md")
         private const val RECALL_COUNTS_FILE = ".recall-counts.json"
         // BM25 parameters (standard defaults) for the keyword score.
         private const val BM25_K1 = 1.2
@@ -129,7 +135,6 @@ class MemoryRecallEngine(
             '的', '了', '是', '在', '和', '与', '就', '都', '也', '很', '把', '被', '让', '给',
             '这', '那', '个', '我', '你', '他', '她', '它', '们', '之', '其', '而', '及', '或', '以', '为',
         )
-        private val CHINESE_PUNCT = setOf('，', '。', '、', '；', '：', '“', '”', '‘', '’', '（', '）', '【', '】', '《', '》', '？', '！')
 
         /**
          * Build an engine bound to the app's /var/minis/memory directory.
@@ -232,27 +237,8 @@ class MemoryRecallEngine(
      *    characters ("我们", "这个") matches most lines and contributes noise
      *    rather than signal.
      */
-    private fun extractKeywords(query: String): Set<String> {
-        if (query.isBlank()) return emptySet()
-        val capped = query.take(QUERY_CHAR_CAP)
-        val cleaned = capped.trim().lowercase().filter { !it.isWhitespace() }
-        val result = mutableSetOf<String>()
-        // English-style: split on whitespace/punctuation boundaries from the raw query
-        val words = capped.lowercase()
-            .split("[\\s，。、；：！？“”‘’（）【】《》,.!?;:'\"()\\[\\]{}]+".toRegex())
-            .filter { it.length >= 2 && !it.all { c -> CHINESE_PUNCT.contains(c) } }
-            .filterNot { EN_STOPWORDS.contains(it) }
-        result.addAll(words)
-
-        // Chinese n-gram (2-char sliding window) for CJK memory search
-        val noPunct = cleaned.filterNot { CHINESE_PUNCT.contains(it) }
-        for (i in 0..noPunct.length - 2) {
-            val gram = noPunct.substring(i, i + 2)
-            if (gram[0] in CJK_STOP_CHARS && gram[1] in CJK_STOP_CHARS) continue
-            result.add(gram)
-        }
-        return result.filter { it.isNotBlank() }.toSet()
-    }
+    private fun extractKeywords(query: String): Set<String> =
+        CjkTokenizer.keywords(query, MemoryRecallEngine.QUERY_CHAR_CAP)
 
     /** [T-memory-recall-hygiene] Test seam: the token set a query produces. */
     internal fun keywordsForTest(query: String): Set<String> = extractKeywords(query)
@@ -313,7 +299,7 @@ class MemoryRecallEngine(
                 // Separator / decoration lines ("---", "===", pure punctuation).
                 if (trimmed.none { it.isLetterOrDigit() }) continue
 
-                val kwTokens = keywords.filter { trimmed.contains(it, ignoreCase = true) }
+                val kwTokens = CjkTokenizer.matchedTokens(trimmed, keywords)
                 if (kwTokens.isEmpty()) continue
                 // Headline / bullet / section lines are higher signal than body prose.
                 val isHeadline = trimmed.startsWith("#") || trimmed.startsWith("-") ||
@@ -340,25 +326,17 @@ class MemoryRecallEngine(
             return kotlin.math.ln(1.0 + poolSize / d)
         }
 
-        fun occurrences(haystack: String, needle: String): Int {
-            var count = 0
-            var idx = 0
-            while (true) {
-                idx = haystack.indexOf(needle, idx, ignoreCase = true)
-                if (idx < 0) break
-                count++
-                idx += needle.length
-            }
-            return count
-        }
-
         val cutoff = today.minusDays(ARCHIVE_AFTER_DAYS)
         val scored = pool.map { r ->
-            val lenNorm = BM25_B * (1.0 - r.line.length / avgLen.coerceAtLeast(1.0))
+            // Standard BM25 length normalisation: (1 - B + B * dl/avgdl).
+            val norm = 1.0 - BM25_B + BM25_B * (r.line.length / avgLen.coerceAtLeast(1.0))
             var kw = 0.0
             for (t in r.kwTokens.distinct()) {
-                val tf = occurrences(r.line, t).toDouble()
-                kw += idf(t) * (tf * (BM25_K1 + 1.0)) / (tf + BM25_K1 * (1.0 - lenNorm).coerceAtLeast(0.05))
+                // [T-memory-bm25-tf] Whole-word tf for Latin tokens, sliding
+                // window tf for CJK grams — the old substring counter inflated
+                // "cat" inside "category" and double-counted overlapping grams.
+                val tf = CjkTokenizer.termFrequency(r.line, t).toDouble()
+                kw += idf(t) * (tf * (BM25_K1 + 1.0)) / (tf + BM25_K1 * norm)
             }
             val entryDay = runCatching { LocalDate.parse(r.day, DateTimeFormatter.ISO_LOCAL_DATE) }.getOrNull()
             val daysAgo = entryDay?.let { ChronoUnit.DAYS.between(it, today).coerceAtLeast(0L) }
@@ -481,7 +459,17 @@ class MemoryRecallEngine(
         // turn, so recalling it is pure duplication that used to consume the
         // whole budget. Recall serves the dated logs — content that is NOT
         // already standing context.
-        val isSearchable = { f: File -> f.isFile && f.extension == "md" && f.name != MemoryRepository.GLOBAL_FILE }
+        // [T-memory-recall-scan-cap] Dated logs older than this are never
+        // scanned (they would only ever return as [archived] noise and cost a
+        // full readLines per file). Undated files (custom names) stay.
+        val oldest = LocalDate.now().minusDays(RECALL_SCAN_AGE_DAYS)
+        val isSearchable = { f: File ->
+            f.isFile && f.extension == "md" && f.name != MemoryRepository.GLOBAL_FILE &&
+                run {
+                    val m = DATED_FILE.matchEntire(f.name)
+                    m == null || runCatching { LocalDate.parse(m.groupValues[1]) }.map { !it.isBefore(oldest) }.getOrDefault(true)
+                }
+        }
         val memoryDir = memoryDirProvider()
         val session = if (memoryDir.isDirectory) {
             memoryDir.listFiles()?.filter(isSearchable).orEmpty()

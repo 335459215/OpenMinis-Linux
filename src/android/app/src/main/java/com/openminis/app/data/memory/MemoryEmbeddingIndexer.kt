@@ -162,9 +162,10 @@ class MemoryEmbeddingIndexer(
         scopes: Collection<String>,
     ): List<MemoryEmbeddingSupport.SemanticHit> {
         if (query.isBlank() || limit <= 0 || scopes.isEmpty()) return emptyList()
-        val queryVectors = provider.embed(listOf(query)) ?: return emptyList()
-        if (queryVectors.isEmpty()) return emptyList()
-        val queryVector = queryVectors[0]
+        // [T-memory-embedding-query-lru] A semantic lookup is one network call
+        // per query; the same query re-arrives across prompt renders / tool
+        // loop turns, so a small LRU keeps the vector instead of re-embedding.
+        val queryVector = cachedQueryVector(query) ?: return emptyList()
         val scopeSet = HashSet<String>(scopes.size)
         for (s in scopes) scopeSet.add(runCatching { File(s).canonicalPath }.getOrElse { s })
         val rows = dao.loadForModelInScopes(model, scopeSet, MAX_LOADED_ROWS)
@@ -183,6 +184,26 @@ class MemoryEmbeddingIndexer(
             scored.add(Scored(MemoryEmbeddingSupport.SemanticHit(row.source, row.line, score), score))
         }
         return scored.sortedByDescending { it.score }.take(limit).map { it.hit }
+    }
+
+    /**
+     * Query vector cache: LRU keyed by the exact query text. A miss embeds
+     * once and stores the vector only on success (a null result is never
+     * cached, so a transient failure retries on the next lookup).
+     */
+    private val queryVectorCache = object : LinkedHashMap<String, FloatArray>(
+        QUERY_CACHE_CAPACITY, 0.75f, true
+    ) {
+        override fun removeEldestEntry(eldest: Map.Entry<String, FloatArray>): Boolean =
+            size > QUERY_CACHE_CAPACITY
+    }
+
+    private suspend fun cachedQueryVector(query: String): FloatArray? {
+        synchronized(queryVectorCache) { queryVectorCache[query] }?.let { return it }
+        val vectors = provider.embed(listOf(query)) ?: return null
+        val first = vectors.firstOrNull() ?: return null
+        synchronized(queryVectorCache) { queryVectorCache[query] = first }
+        return first
     }
 
     // ── line identity ──────────────────────────────────────────────────────
@@ -218,6 +239,9 @@ class MemoryEmbeddingIndexer(
         file.isFile && file.extension == "md" && file.name != GLOBAL_FILE
 
     companion object {
+        /** Query-embedding LRU capacity ([T-memory-embedding-query-lru]). */
+        internal const val QUERY_CACHE_CAPACITY = 64
+
         private const val GLOBAL_FILE = "GLOBAL.md"
 
         /** Recall is line-based; vectors for longer lines are poor signal anyway. */

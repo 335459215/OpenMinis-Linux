@@ -51,13 +51,6 @@ class MultiAgentSettingsRepository(context: Context) {
     private val _selectedModelEntryIds = MutableStateFlow(readSelectedIds())
     val selectedModelEntryIds: StateFlow<List<String>> = _selectedModelEntryIds.asStateFlow()
 
-    private val _subagentMaxTurns = MutableStateFlow(
-        MultiAgentSettings.clampTurns(
-            prefs.getInt(KEY_SUBAGENT_MAX_TURNS, MultiAgentSettings.DEFAULT_SUBAGENT_TURNS),
-        ),
-    )
-    val subagentMaxTurns: StateFlow<Int> = _subagentMaxTurns.asStateFlow()
-
     private val _subagentMaxAttempts = MutableStateFlow(
         MultiAgentSettings.clampAttempts(
             prefs.getInt(KEY_SUBAGENT_MAX_ATTEMPTS, MultiAgentSettings.DEFAULT_SUBAGENT_ATTEMPTS),
@@ -108,12 +101,6 @@ class MultiAgentSettingsRepository(context: Context) {
         val normalized = MultiAgentSettings.normalizeInvokeMode(mode)
         prefs.edit().putString(KEY_TEAM_INVOKE_MODE, normalized).apply()
         _teamInvokeMode.value = normalized
-    }
-
-    fun setSubagentMaxTurns(value: Int) {
-        val clamped = MultiAgentSettings.clampTurns(value)
-        prefs.edit().putInt(KEY_SUBAGENT_MAX_TURNS, clamped).apply()
-        _subagentMaxTurns.value = clamped
     }
 
     fun setSubagentMaxAttempts(value: Int) {
@@ -225,7 +212,6 @@ class MultiAgentSettingsRepository(context: Context) {
         private const val KEY_MAX_CONCURRENT = "max_concurrent"
         private const val KEY_TEAM_INVOKE_MODE = "team_invoke_mode"
         private const val KEY_MODEL_IDS = "model_entry_ids"
-        private const val KEY_SUBAGENT_MAX_TURNS = "subagent_max_turns"
         private const val KEY_SUBAGENT_MAX_ATTEMPTS = "subagent_max_attempts"
         private const val KEY_WORKER_MODEL_ID = "worker_model_entry_id"
         private const val KEY_SUPERVISOR_MAX_WORKER_TURNS = "supervisor_max_worker_turns"
@@ -241,9 +227,6 @@ object MultiAgentSettings {
     const val MIN_CONCURRENT = 1
     const val MAX_CONCURRENT = ProviderKeyGate.MAX_PERMITS
     const val DEFAULT_CONCURRENT = ProviderKeyGate.DEFAULT_PERMITS
-    const val MIN_SUBAGENT_TURNS = 1
-    const val MAX_SUBAGENT_TURNS = 60
-    const val DEFAULT_SUBAGENT_TURNS = 60
     const val MIN_SUBAGENT_ATTEMPTS = 1
     const val MAX_SUBAGENT_ATTEMPTS = 5
     const val DEFAULT_SUBAGENT_ATTEMPTS = 3
@@ -261,8 +244,6 @@ object MultiAgentSettings {
     }
 
     fun isSavingMode(mode: String?): Boolean = normalizeInvokeMode(mode) == INVOKE_MODE_SAVING
-
-    fun clampTurns(n: Int): Int = n.coerceIn(MIN_SUBAGENT_TURNS, MAX_SUBAGENT_TURNS)
 
     fun clampAttempts(n: Int): Int = n.coerceIn(MIN_SUBAGENT_ATTEMPTS, MAX_SUBAGENT_ATTEMPTS)
 

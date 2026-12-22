@@ -243,7 +243,7 @@
     <string name="settings_multi_agent_attempts_subtitle">Up to %1$d attempts on transient endpoint errors</string>
     <string name="settings_multi_agent_decrease">Decrease</string>
     <string name="settings_multi_agent_increase">Increase</string>
-    <string name="settings_multi_agent_footer_dispatch">The main chat model is the coordinator. It decomposes, dispatches, accepts and summarizes — it should not do all the work itself. Independent tasks run in parallel; dependent phases wait for acceptance. Sub-agent turn budget is assigned by the coordinator per task (simple ≈ 10, complex 40–60) with a fixed 200-turn runaway guard, and is not user-adjustable.</string>
+    <string name="settings_multi_agent_footer_dispatch">The main chat model is the coordinator. It decomposes, dispatches, accepts and summarizes — it should not do all the work itself. Independent tasks run in parallel; dependent phases wait for acceptance. Sub-agent turn budget is assigned by the coordinator per task (simple ≈ 10, medium ≈ 30, complex 40–60); the user cap can be adjusted in Settings → Tool limits (10–200, default 200).</string>
     <string name="settings_multi_agent_enter_value">Enter value</string>
     <string name="settings_multi_agent_value_range">Range %1$d – %2$d</string>
     <string name="settings_multi_agent_confirm">OK</string>

@@ -42,6 +42,25 @@ internal fun parseSubAgentBatch(argsJson: String, defaultCap: Int): List<ChatSub
         .take(MultiAgentSettings.MAX_CONCURRENT)
 }
 
+/**
+ * [T-spawn-parse-report] Same parse, with the total task count the model
+ * asked for: a tasks[] longer than [MultiAgentSettings.MAX_CONCURRENT] is
+ * silently truncated by [parseSubAgentBatch], so the dispatch result can say
+ * how many lanes were dropped instead of losing them without a word.
+ * Returns (spawns, requestedTaskCount).
+ */
+internal fun parseSubAgentBatchReport(argsJson: String, defaultCap: Int): Pair<List<ChatSubAgentSpawn>, Int> {
+    val args = try {
+        JSONObject(argsJson)
+    } catch (_: Exception) {
+        return emptyList<ChatSubAgentSpawn>() to 0
+    }
+    val tasks = coerceTasksArray(args.opt("tasks"))
+    val requested = if (tasks != null && tasks.length() > 0) tasks.length() else 1
+    val spawns = parseSubAgentBatch(argsJson, defaultCap)
+    return spawns to requested
+}
+
 internal fun parseWritePathsArg(obj: JSONObject): List<String> {
     if (!obj.has("write_paths")) return emptyList()
     val raw = obj.opt("write_paths")
