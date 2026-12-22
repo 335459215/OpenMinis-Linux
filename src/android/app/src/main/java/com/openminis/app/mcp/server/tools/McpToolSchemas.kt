@@ -47,9 +47,13 @@ internal object McpToolSchemas {
         put("timeout_sec", prop("integer"))
     })
 
-    val uiRead = "Read a bounded snapshot of the current foreground screen via the accessibility tree."
+    val uiRead = "Read the current foreground screen via the accessibility tree. " +
+        "Returns observation_id, window_token, count and one line per node " +
+        "(nodeId, text/desc, clickable, center). Pass a nodeId to ui_action(node_id=...)."
 
-    val uiAction = "Perform one UI action via the accessibility service: tap, type, swipe, scroll, back, open_app, open_url, long_press."
+    val uiAction = "Perform one UI action via the accessibility service: tap, type, swipe, scroll, back, open_app, open_url, long_press. " +
+        "tap/long_press accept either x+y or node_id (with observation_id from ui_read); " +
+        "open_app falls back from Shizuku to su when Shizuku is unavailable."
 
     val uiActionSchema = schema("action", props = JSONObject().apply {
         put("action", prop("string"))
@@ -61,6 +65,37 @@ internal object McpToolSchemas {
         put("direction", prop("string"))
         put("package_name", prop("string"))
         put("url", prop("string"))
+        put("node_id", prop("string", "Node id from ui_read (tap/long_press target instead of x/y)."))
+        put("observation_id", prop("string", "Observation id (obs-...) from the ui_read that produced node_id."))
+    })
+
+    val uiWait = "Wait until a UI condition holds: mode=appear|disappear|stable. " +
+        "appear/disappear take a selector (text, text_contains, resource_id, class_name); " +
+        "stable waits for the tree to stop changing. timeout_ms defaults to 10000, max 30000."
+
+    val uiWaitSchema = schema(props = JSONObject().apply {
+        put("mode", prop("string", "appear|disappear|stable (default appear)."))
+        put("text", prop("string", "Match a node whose text/desc equals this value."))
+        put("text_contains", prop("string", "Match a node whose text/desc contains this value."))
+        put("resource_id", prop("string", "Match a node by view resource id."))
+        put("class_name", prop("string", "Match a node by class name."))
+        put("timeout_ms", prop("integer", "Timeout in ms (default 10000, max 30000)."))
+    })
+
+    val uiDialog = "Detect or dismiss a system/app dialog on screen. " +
+        "mode=detect reports whether a dialog is showing (title/message/buttons); " +
+        "mode=dismiss taps its dismiss/cancel button."
+
+    val uiDialogSchema = schema(props = JSONObject().apply {
+        put("mode", prop("string", "detect|dismiss (default detect)."))
+    })
+
+    val uiExtract = "Extract structured content from the screen: mode=text|list|table|form. " +
+        "Optional node_id scopes the extraction to one node from ui_read."
+
+    val uiExtractSchema = schema(props = JSONObject().apply {
+        put("mode", prop("string", "text|list|table|form (default text)."))
+        put("node_id", prop("string", "Optional node id from ui_read to scope the extraction (--node)."))
     })
 
     val fileRead = "Read a file from the Linux filesystem. Restricted to /var/minis/ and /sdcard/ prefixes. " +

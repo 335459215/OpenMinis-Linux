@@ -81,6 +81,26 @@ class McpHttpServerTest {
         return rawRoundTrip(port, headers + body)
     }
 
+    /** POST with arbitrary extra header lines (each must end with CRLF). */
+    private fun postWithHeaders(
+        port: Int,
+        path: String,
+        body: String,
+        extraHeaders: List<String>,
+        auth: String? = null,
+    ): String {
+        val headers = buildString {
+            append("POST $path HTTP/1.1\r\n")
+            append("Host: 127.0.0.1:$port\r\n")
+            append("Content-Type: application/json\r\n")
+            if (auth != null) append("Authorization: Bearer $auth\r\n")
+            for (h in extraHeaders) append(h).append("\r\n")
+            append("Content-Length: ${body.toByteArray(Charsets.UTF_8).size}\r\n")
+            append("\r\n")
+        }
+        return rawRoundTrip(port, headers + body)
+    }
+
     // ─── 生命周期 ─────────────────────────────────────────────────────────
 
     @Test
@@ -252,6 +272,7 @@ class McpHttpServerTest {
             }
             assertTrue(raw.startsWith("HTTP/1.1 405"))
             assertTrue(raw.contains("POST /mcp"))
+            assertTrue(raw.contains("Allow: POST"))
         } finally {
             server.stop()
         }
@@ -274,6 +295,158 @@ class McpHttpServerTest {
         } finally {
             server.stop()
         }
+    }
+
+    // ─── 2025-06-18 protocol hardening gates ──────────────────────────────
+
+    @Test
+    fun `post with unsupported MCP-Protocol-Version header returns 400`() {
+        val server = newServer()
+        val port = startOnFreePort(server)
+        try {
+            val body = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
+            val raw = postWithHeaders(
+                port, "/mcp", body,
+                extraHeaders = listOf("MCP-Protocol-Version: 2024-01-01"),
+            )
+            assertTrue("expected 400 in [$raw]", raw.startsWith("HTTP/1.1 400"))
+            assertTrue(raw.contains("MCP-Protocol-Version"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `post with supported MCP-Protocol-Version header passes`() {
+        val server = newServer()
+        val port = startOnFreePort(server)
+        try {
+            val body = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
+            for (version in McpServerCore.SUPPORTED_PROTOCOL_VERSIONS) {
+                val raw = postWithHeaders(
+                    port, "/mcp", body,
+                    extraHeaders = listOf("MCP-Protocol-Version: $version"),
+                )
+                assertTrue(
+                    "expected 200 for $version in [$raw]",
+                    raw.startsWith("HTTP/1.1 200"),
+                )
+            }
+            // No header at all keeps older clients working.
+            val legacy = post(port, "/mcp", body)
+            assertTrue("expected 200 without header in [$legacy]", legacy.startsWith("HTTP/1.1 200"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `post from a non loopback origin returns 403`() {
+        val server = newServer()
+        val port = startOnFreePort(server)
+        try {
+            val body = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
+            for (origin in listOf(
+                "https://evil.example",
+                "http://192.168.1.5:8765",
+                "null",
+            )) {
+                val raw = postWithHeaders(
+                    port, "/mcp", body,
+                    extraHeaders = listOf("Origin: $origin"),
+                )
+                assertTrue(
+                    "expected 403 for origin=$origin in [$raw]",
+                    raw.startsWith("HTTP/1.1 403"),
+                )
+                assertFalse("gate must not reach dispatch for $origin", raw.contains("\"result\""))
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `post from a loopback origin is accepted`() {
+        val server = newServer()
+        val port = startOnFreePort(server)
+        try {
+            val body = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
+            for (origin in listOf(
+                "http://localhost:8080",
+                "http://localhost",
+                "http://127.0.0.1:$port",
+                "http://[::1]:8765",
+                "https://127.0.0.1",
+            )) {
+                val raw = postWithHeaders(
+                    port, "/mcp", body,
+                    extraHeaders = listOf("Origin: $origin"),
+                )
+                assertTrue(
+                    "expected 200 for origin=$origin in [$raw]",
+                    raw.startsWith("HTTP/1.1 200"),
+                )
+                assertTrue("expected a json rpc result for $origin", raw.contains("\"result\""))
+            }
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `post with an Accept header that refuses json and sse returns 406`() {
+        val server = newServer()
+        val port = startOnFreePort(server)
+        try {
+            val body = """{"jsonrpc":"2.0","id":1,"method":"ping"}"""
+            val refused = postWithHeaders(
+                port, "/mcp", body,
+                extraHeaders = listOf("Accept: text/plain"),
+            )
+            assertTrue("expected 406 in [$refused]", refused.startsWith("HTTP/1.1 406"))
+            assertTrue(refused.contains("application/json"))
+            // The Streamable-HTTP required Accept (json + sse) must pass.
+            val accepted = postWithHeaders(
+                port, "/mcp", body,
+                extraHeaders = listOf("Accept: application/json, text/event-stream"),
+            )
+            assertTrue("expected 200 in [$accepted]", accepted.startsWith("HTTP/1.1 200"))
+            assertTrue(accepted.contains("\"result\""))
+            // Wildcards and q-parameters are honored too.
+            val wildcard = postWithHeaders(
+                port, "/mcp", body,
+                extraHeaders = listOf("Accept: application/json;q=0.9, */*"),
+            )
+            assertTrue("expected 200 in [$wildcard]", wildcard.startsWith("HTTP/1.1 200"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun `origin and accept header validation helpers accept expected forms`() {
+        assertTrue(McpHttpServer.isLoopbackOrigin("http://localhost:8080"))
+        assertTrue(McpHttpServer.isLoopbackOrigin("http://localhost"))
+        assertTrue(McpHttpServer.isLoopbackOrigin("http://127.0.0.1:8765"))
+        assertTrue(McpHttpServer.isLoopbackOrigin("http://[::1]:8765"))
+        assertTrue(McpHttpServer.isLoopbackOrigin("https://127.0.0.1"))
+        assertFalse(McpHttpServer.isLoopbackOrigin("null"))
+        assertFalse(McpHttpServer.isLoopbackOrigin("https://evil.example"))
+        assertFalse(McpHttpServer.isLoopbackOrigin("http://localhost.evil.example"))
+        assertFalse(McpHttpServer.isLoopbackOrigin("http://evil.example/localhost"))
+        assertFalse(McpHttpServer.isLoopbackOrigin("http://localhost:8080.evil.example"))
+        assertFalse(McpHttpServer.isLoopbackOrigin(""))
+
+        assertTrue(McpHttpServer.acceptsJsonOrEventStream("application/json, text/event-stream"))
+        assertTrue(McpHttpServer.acceptsJsonOrEventStream("application/json"))
+        assertTrue(McpHttpServer.acceptsJsonOrEventStream("text/event-stream"))
+        assertTrue(McpHttpServer.acceptsJsonOrEventStream("application/json; q=0.5"))
+        assertTrue(McpHttpServer.acceptsJsonOrEventStream("*/*"))
+        assertTrue(McpHttpServer.acceptsJsonOrEventStream("application/*"))
+        assertTrue(McpHttpServer.acceptsJsonOrEventStream(""))
+        assertFalse(McpHttpServer.acceptsJsonOrEventStream("text/plain"))
+        assertFalse(McpHttpServer.acceptsJsonOrEventStream("text/html, image/png"))
     }
 
     // ─── Bug C: byte-level body reading ───────────────────────────────────

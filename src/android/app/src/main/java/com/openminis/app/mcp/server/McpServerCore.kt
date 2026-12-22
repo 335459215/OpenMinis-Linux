@@ -9,7 +9,17 @@ import org.json.JSONObject
  */
 object McpServerCore {
 
-    const val PROTOCOL_VERSION = "2025-03-26"
+    /** Newest MCP protocol revision spoken by this server (default reply). */
+    const val PROTOCOL_VERSION = "2025-06-18"
+
+    /**
+     * Revisions accepted during `initialize` negotiation and on the
+     * `MCP-Protocol-Version` request header, newest first. A client asking
+     * for one of these gets it echoed back; anything else falls back to
+     * [PROTOCOL_VERSION].
+     */
+    val SUPPORTED_PROTOCOL_VERSIONS = listOf("2025-06-18", "2025-03-26", "2024-11-05")
+
     const val SERVER_NAME = "openminis-mcp"
 
     /** Wire-level MCP error codes. */
@@ -38,6 +48,8 @@ object McpServerCore {
         val statusCode: Int,
         val body: String,
         val contentType: String = "application/json",
+        /** Extra response headers (e.g. `Allow: POST` on 405). */
+        val headers: Map<String, String> = emptyMap(),
     )
 
     /** Tool dispatch contract — inject real or fake implementations. */
@@ -106,9 +118,22 @@ object McpServerCore {
 
     // ─── Method handlers ───────────────────────────────────────────────────
 
+    /**
+     * Negotiate the protocol revision: echo the client's version when this
+     * server supports it, otherwise answer with our newest [PROTOCOL_VERSION]
+     * (the client then decides whether to continue or disconnect).
+     */
+    fun negotiateProtocolVersion(clientVersion: String?): String =
+        if (clientVersion != null && clientVersion in SUPPORTED_PROTOCOL_VERSIONS) {
+            clientVersion
+        } else {
+            PROTOCOL_VERSION
+        }
+
     private fun handleInitialize(params: JSONObject?, id: Any?, serverVersion: String): Response {
+        val negotiatedVersion = negotiateProtocolVersion(params?.optString("protocolVersion"))
         val result = JSONObject().apply {
-            put("protocolVersion", PROTOCOL_VERSION)
+            put("protocolVersion", negotiatedVersion)
             put("capabilities", JSONObject().apply {
                 put("tools", JSONObject())
             })
@@ -229,10 +254,13 @@ object McpServerCore {
         sb.append(when (response.statusCode) {
             200 -> "OK"
             202 -> "Accepted"
+            204 -> "No Content"
             400 -> "Bad Request"
             401 -> "Unauthorized"
+            403 -> "Forbidden"
             404 -> "Not Found"
             405 -> "Method Not Allowed"
+            406 -> "Not Acceptable"
             413 -> "Payload Too Large"
             431 -> "Request Header Fields Too Large"
             500 -> "Internal Server Error"
@@ -244,6 +272,13 @@ object McpServerCore {
             val bodyBytes = response.body.toByteArray(Charsets.UTF_8)
             sb.append("Content-Length: ${bodyBytes.size}\r\n")
         }
+        for ((name, value) in response.headers) {
+            sb.append("$name: $value\r\n")
+        }
+        // Kept for the loopback browser origins only: the request-level
+        // Origin gate in McpHttpServer rejects every non-loopback (and
+        // `null`) Origin with 403 before a response is ever built, so the
+        // wildcard cannot be exercised by a foreign web page.
         sb.append("Access-Control-Allow-Origin: *\r\n")
         sb.append("Connection: close\r\n")
         sb.append("\r\n")

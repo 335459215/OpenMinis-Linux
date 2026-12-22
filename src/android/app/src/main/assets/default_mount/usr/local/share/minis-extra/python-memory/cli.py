@@ -84,7 +84,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
 
 def cmd_maintain(args: argparse.Namespace) -> int:
     engine = _build_engine(args)
-    _print(engine.maintain(dry_run=args.dry_run, namespace=args.namespace))
+    _print(engine.maintain(dry_run=args.dry_run, namespace=args.namespace, consolidate=args.consolidate))
     return 0
 
 
@@ -162,6 +162,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     maintain = sub.add_parser("maintain", parents=[common], help="衰减、合并、清理")
     maintain.add_argument("--dry-run", action="store_true")
+    maintain.add_argument("--consolidate", action="store_true")
     maintain.add_argument("--namespace", default=None)
     maintain.set_defaults(func=cmd_maintain)
 

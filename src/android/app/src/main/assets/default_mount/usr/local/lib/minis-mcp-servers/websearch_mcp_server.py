@@ -17,6 +17,16 @@ import urllib.parse
 import urllib.request
 import ssl
 
+from minis_mcp_common import (
+    METHOD_NOT_FOUND,
+    annotations,
+    error,
+    has_id,
+    negotiate_protocol,
+    parse_line,
+    result as ok_result,
+)
+
 MAX_OUTPUT_CHARS = 30000
 DEFAULT_TIMEOUT = 10
 USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile; rv:128.0) Gecko/128.0 Firefox/128.0"
@@ -283,45 +293,45 @@ TOOLS = {
 
 # ============================== stdio 主循环 ==============================
 
-def rpc_response(req_id, result):
-    return {"jsonrpc": "2.0", "id": req_id, "result": result}
-
-
 def handle_line(line):
-    line = line.strip()
-    if not line:
+    req, failure = parse_line(line)
+    if req is None and failure is None:
         return None
-    try:
-        req = json.loads(line)
-    except json.JSONDecodeError:
+    if failure is not None:
+        return failure
+    if not has_id(req):
+        # JSON-RPC 通知（含 notifications/initialized）一律不写响应
         return None
+    params = req.get("params") or {}
     method = req.get("method")
     req_id = req.get("id")
 
     if method == "initialize":
-        return rpc_response(req_id, {
-            "protocolVersion": "2025-06-18",
+        return ok_result(req_id, {
+            "protocolVersion": negotiate_protocol(params.get("protocolVersion")),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "minis-websearch-mcp", "version": "1.0.0"},
         })
+    if method == "ping":
+        return ok_result(req_id, {})
     if method == "tools/list":
-        return rpc_response(req_id, {
+        return ok_result(req_id, {
             "tools": [
                 {
                     "name": name,
                     "description": spec["description"],
                     "inputSchema": spec["inputSchema"],
+                    "annotations": annotations(read_only=True, open_world=True),
                 }
                 for name, spec in TOOLS.items()
             ]
         })
     if method == "tools/call":
-        params = req.get("params") or {}
         name = (params.get("name") or "").strip()
         args = params.get("arguments") or {}
         spec = TOOLS.get(name)
         if spec is None:
-            return rpc_response(req_id, {
+            return ok_result(req_id, {
                 "content": [{"type": "text", "text": f"未知工具: {name}"}],
                 "isError": True,
             })
@@ -329,11 +339,11 @@ def handle_line(line):
             ok, text = spec["handler"](args)
         except Exception as e:
             ok, text = False, f"工具执行异常: {e}"
-        return rpc_response(req_id, {
+        return ok_result(req_id, {
             "content": [{"type": "text", "text": text}],
             "isError": not ok,
         })
-    return None
+    return error(req_id, METHOD_NOT_FOUND, "Method not found: {}".format(method))
 
 
 def main():

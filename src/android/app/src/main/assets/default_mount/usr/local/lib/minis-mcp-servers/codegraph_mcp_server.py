@@ -25,6 +25,17 @@ import threading
 import time
 from pathlib import Path
 
+from minis_mcp_common import (
+    METHOD_NOT_FOUND,
+    annotations,
+    encode,
+    error,
+    has_id,
+    negotiate_protocol,
+    parse_line,
+    result as ok_result,
+)
+
 # Force UTF-8 for stdin/stdout across all platforms
 if hasattr(sys.stdin, "reconfigure"):
     sys.stdin.reconfigure(encoding="utf-8", errors="replace")
@@ -741,6 +752,19 @@ def response(req_id, result=None, error=None):
     return val
 
 
+def _indexed_tools():
+    """Return TOOLS_DEF with MCP 2025-06-18 annotations attached."""
+    tools = []
+    for tool in TOOLS_DEF:
+        entry = dict(tool)
+        if tool.get("name") == "codegraph_sync":
+            entry["annotations"] = annotations(read_only=False, destructive=False, idempotent=True)
+        else:
+            entry["annotations"] = annotations(read_only=True, idempotent=True)
+        tools.append(entry)
+    return tools
+
+
 def main():
     parser = argparse.ArgumentParser(description="CodeGraph MCP Server")
     parser.add_argument("--repository", default=os.getcwd(), help="Repository root directory")
@@ -752,24 +776,30 @@ def main():
     indexer.start_background_initial_index()
 
     for line in sys.stdin:
-        line = line.strip()
-        if not line:
+        req, failure = parse_line(line)
+        if req is None and failure is None:
             continue
+        if failure is not None:
+            with STDOUT_WRITE_LOCK:
+                sys.stdout.write(encode(failure))
+                sys.stdout.flush()
+            continue
+        if not has_id(req):
+            # JSON-RPC 通知（含 notifications/initialized）一律不写响应
+            continue
+        method, req_id = req.get("method"), req.get("id")
         try:
-            req = json.loads(line)
-            method = req.get("method")
-            req_id = req.get("id")
-
+            params = req.get("params") or {}
             if method == "initialize":
-                out = response(req_id, {
-                    "protocolVersion": PROTOCOL_VERSION,
+                out = ok_result(req_id, {
+                    "protocolVersion": negotiate_protocol(params.get("protocolVersion")),
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": "minis-codegraph", "version": "1.0.0"}
                 })
-            elif method == "notifications/initialized":
-                continue
+            elif method == "ping":
+                out = ok_result(req_id, {})
             elif method == "tools/list":
-                out = response(req_id, {"tools": TOOLS_DEF})
+                out = ok_result(req_id, {"tools": _indexed_tools()})
             elif method == "tools/call":
                 params = req.get("params") or {}
                 tool_name = params.get("name")
@@ -810,18 +840,18 @@ def main():
                 except Exception as exc:
                     result = {"content": [{"type": "text", "text": f"CodeGraph 工具执行异常: {str(exc)}"}], "isError": True}
 
-                out = response(req_id, result)
+                out = ok_result(req_id, result)
             else:
-                continue
+                out = error(req_id, METHOD_NOT_FOUND, "Method not found: {}".format(method))
 
             with STDOUT_WRITE_LOCK:
-                sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+                sys.stdout.write(encode(out))
                 sys.stdout.flush()
 
         except Exception as exc:
-            err_resp = response(None, error={"code": -32603, "message": str(exc)})
+            err_resp = error(req_id, -32603, str(exc))
             with STDOUT_WRITE_LOCK:
-                sys.stdout.write(json.dumps(err_resp, ensure_ascii=False) + "\n")
+                sys.stdout.write(encode(err_resp))
                 sys.stdout.flush()
 
 

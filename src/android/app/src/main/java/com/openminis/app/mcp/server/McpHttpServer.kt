@@ -62,6 +62,39 @@ class McpHttpServer(
         val workerCount: Int = maxOf(8, 2 * Runtime.getRuntime().availableProcessors())
 
         fun validPort(port: Int): Boolean = port in MIN_PORT..MAX_PORT
+
+        /**
+         * Origin host patterns the server accepts: loopback only, over plain
+         * HTTP(S), with an optional `:port`. Everything else — including the
+         * opaque `null` origin (sandboxed iframe / `file:` page) — is refused.
+         */
+        private val LOOPBACK_ORIGIN =
+            Regex("^https?://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d{1,5})?$")
+
+        fun isLoopbackOrigin(origin: String): Boolean =
+            LOOPBACK_ORIGIN.matches(origin.trim().lowercase())
+
+        /**
+         * True when an HTTP `Accept` header permits a Streamable-HTTP reply:
+         * either `application/json` or `text/event-stream`, directly or via a
+         * matching wildcard (a bare star/star, `application` star, or `text`
+         * star). Parameters after `;` (e.g. `;q=0.9`) are ignored; a blank
+         * header imposes no constraint.
+         */
+        fun acceptsJsonOrEventStream(accept: String): Boolean {
+            if (accept.isBlank()) return true
+            for (raw in accept.split(',')) {
+                val range = raw.substringBefore(';').trim().lowercase()
+                val slash = range.indexOf('/')
+                if (slash <= 0 || slash == range.length - 1) continue
+                val type = range.substring(0, slash).trim()
+                val subtype = range.substring(slash + 1).trim()
+                if (type == "*" && subtype == "*") return true
+                if (type == "application" && (subtype == "json" || subtype == "*")) return true
+                if (type == "text" && (subtype == "event-stream" || subtype == "*")) return true
+            }
+            return false
+        }
     }
 
     private var serverSocket: ServerSocket? = null
@@ -291,11 +324,49 @@ class McpHttpServer(
         headers: Map<String, String>,
         body: String,
     ): McpServerCore.Response {
+        // ── Protocol hardening gates (before any routing/dispatch) ──
+        // Origin: DNS-rebinding / cross-site guard. Loopback-only bind does
+        // not help against a browser on the device posting to 127.0.0.1, so
+        // only loopback origins are accepted; `null` and any remote origin
+        // are rejected with 403. A missing header (native clients) passes.
+        val origin = headers["origin"]
+        if (origin != null && !isLoopbackOrigin(origin)) {
+            return McpServerCore.Response(
+                403, "forbidden origin: only loopback origins are accepted", "text/plain")
+        }
+        // MCP-Protocol-Version (2025-06-18): clients must declare the
+        // negotiated revision on every post-initialize request. Unknown
+        // revisions get 400; a missing header is tolerated (older clients).
+        val protocolVersion = headers["mcp-protocol-version"]
+        if (protocolVersion != null &&
+            protocolVersion !in McpServerCore.SUPPORTED_PROTOCOL_VERSIONS
+        ) {
+            return McpServerCore.Response(
+                400,
+                "unsupported MCP-Protocol-Version: '$protocolVersion'; supported: " +
+                    McpServerCore.SUPPORTED_PROTOCOL_VERSIONS.joinToString(", "),
+                "text/plain",
+            )
+        }
+        // Accept: Streamable HTTP requires the client to accept JSON and/or
+        // SSE. A header that offers neither (and no wildcard) is a 406.
+        val accept = headers["accept"]
+        if (accept != null && !acceptsJsonOrEventStream(accept)) {
+            return McpServerCore.Response(
+                406, "not acceptable: client must accept application/json or text/event-stream",
+                "text/plain")
+        }
+
         when (method) {
             "OPTIONS" -> return McpServerCore.Response(204, "", "text/plain")
             "GET" -> {
                 // v1 is POST-only. SSE will come later.
-                return McpServerCore.Response(405, "GET not supported; use POST /mcp or /message", "text/plain")
+                return McpServerCore.Response(
+                    405,
+                    "GET not supported; use POST /mcp or /message",
+                    "text/plain",
+                    mapOf("Allow" to "POST"),
+                )
             }
             "POST" -> {
                 if (path != "/mcp" && path != "/message") {

@@ -54,12 +54,45 @@ class McpServerCoreTest {
         val r = handle("initialize")
         assertEquals(200, r.statusCode)
         val result = resultOf(r)
+        assertEquals("2025-06-18", McpServerCore.PROTOCOL_VERSION)
         assertEquals(McpServerCore.PROTOCOL_VERSION, result.getString("protocolVersion"))
         assertEquals(McpServerCore.SERVER_NAME, result.getJSONObject("serverInfo").getString("name"))
         assertEquals("0.0.0", result.getJSONObject("serverInfo").getString("version"))
         assertTrue(result.getJSONObject("capabilities").has("tools"))
         assertEquals("2.0", resultBody(r).getString("jsonrpc"))
         assertEquals(1, resultBody(r).getInt("id"))
+    }
+
+    @Test
+    fun `supported protocol versions list is newest first and includes legacy revisions`() {
+        assertEquals(
+            listOf("2025-06-18", "2025-03-26", "2024-11-05"),
+            McpServerCore.SUPPORTED_PROTOCOL_VERSIONS,
+        )
+    }
+
+    @Test
+    fun `initialize echoes a supported client protocol version`() {
+        val params = JSONObject().put("protocolVersion", "2025-03-26")
+        val r = handle("initialize", params)
+        assertEquals(200, r.statusCode)
+        assertEquals("2025-03-26", resultOf(r).getString("protocolVersion"))
+    }
+
+    @Test
+    fun `initialize falls back to newest version for an unsupported client version`() {
+        val params = JSONObject().put("protocolVersion", "2025-11-25")
+        val r = handle("initialize", params)
+        assertEquals(200, r.statusCode)
+        assertEquals("2025-06-18", resultOf(r).getString("protocolVersion"))
+    }
+
+    @Test
+    fun `initialize without a client version answers with the newest version`() {
+        val r = handle("initialize", JSONObject())
+        assertEquals("2025-06-18", resultOf(r).getString("protocolVersion"))
+        assertEquals("2025-06-18", McpServerCore.negotiateProtocolVersion(null))
+        assertEquals("2024-11-05", McpServerCore.negotiateProtocolVersion("2024-11-05"))
     }
 
     @Test
@@ -73,6 +106,15 @@ class McpServerCoreTest {
         val r = handle("ping")
         assertEquals(200, r.statusCode)
         assertTrue(resultOf(r).length() == 0)
+        assertEquals(1, resultBody(r).getInt("id"))
+        assertEquals("2.0", resultBody(r).getString("jsonrpc"))
+    }
+
+    @Test
+    fun `ping without an id is a notification and gets no json rpc body`() {
+        val r = handle("ping", id = null)
+        assertEquals(202, r.statusCode)
+        assertEquals("", r.body)
     }
 
     // ─── tools ────────────────────────────────────────────────────────────
@@ -165,6 +207,15 @@ class McpServerCoreTest {
         assertEquals("", r2.body)
     }
 
+    @Test
+    fun `unknown request method echoes the id and maps to -32601`() {
+        val r = handle("resources/list")
+        assertEquals(200, r.statusCode)
+        assertEquals(McpServerCore.ErrorCode.METHOD_NOT_FOUND, errorOf(r).getInt("code"))
+        assertEquals(1, resultBody(r).getInt("id"))
+        assertTrue(errorOf(r).getString("message").contains("resources/list"))
+    }
+
     // ─── auth ─────────────────────────────────────────────────────────────
 
     @Test
@@ -217,5 +268,29 @@ class McpServerCoreTest {
         val accepted = McpServerCore.buildHttpResponse(McpServerCore.Response(202, ""))
         assertTrue(accepted.startsWith("HTTP/1.1 202 Accepted"))
         assertFalse(accepted.contains("Content-Length"))
+    }
+
+    @Test
+    fun `buildHttpResponse emits extra response headers`() {
+        val http = McpServerCore.buildHttpResponse(
+            McpServerCore.Response(405, "no", "text/plain", mapOf("Allow" to "POST")),
+        )
+        assertTrue(http.contains("Allow: POST\r\n"))
+    }
+
+    @Test
+    fun `buildHttpResponse maps 403 and 406 to reason phrases`() {
+        assertTrue(McpServerCore.buildHttpResponse(McpServerCore.Response(403, "x"))
+            .startsWith("HTTP/1.1 403 Forbidden"))
+        assertTrue(McpServerCore.buildHttpResponse(McpServerCore.Response(406, "x"))
+            .startsWith("HTTP/1.1 406 Not Acceptable"))
+    }
+
+    @Test
+    fun `parse failure maps to -32700 with a null id`() {
+        val r = McpServerCore.rpcErrorNullId(McpServerCore.ErrorCode.PARSE_ERROR, "invalid JSON body")
+        assertEquals(400, r.statusCode)
+        assertEquals(McpServerCore.ErrorCode.PARSE_ERROR, errorOf(r).getInt("code"))
+        assertTrue(resultBody(r).isNull("id"))
     }
 }

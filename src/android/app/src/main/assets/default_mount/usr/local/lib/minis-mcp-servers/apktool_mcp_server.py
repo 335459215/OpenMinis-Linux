@@ -19,6 +19,16 @@ import subprocess
 import sys
 import tempfile
 
+from minis_mcp_common import (
+    METHOD_NOT_FOUND,
+    annotations,
+    error,
+    has_id,
+    negotiate_protocol,
+    parse_line,
+    result as ok_result,
+)
+
 MAX_OUTPUT_CHARS = 60000  # 单次工具输出上限，防止海量日志撑爆上下文
 
 
@@ -280,45 +290,49 @@ TOOLS = {
 
 # ============================== stdio 主循环 ==============================
 
-def rpc_response(req_id, result):
-    return {"jsonrpc": "2.0", "id": req_id, "result": result}
-
-
 def handle_line(line):
-    """处理单行 JSON-RPC 请求，返回响应 dict（或 None 表示忽略）。"""
-    line = line.strip()
-    if not line:
+    """处理单行 JSON-RPC 请求，返回响应 dict（或 None 表示通知/空行不回）。"""
+    req, failure = parse_line(line)
+    if req is None and failure is None:
         return None
-    try:
-        req = json.loads(line)
-    except json.JSONDecodeError:
+    if failure is not None:
+        return failure
+    if not has_id(req):
+        # JSON-RPC 通知（含 notifications/initialized）一律不写响应
         return None
+    params = req.get("params") or {}
     method = req.get("method")
     req_id = req.get("id")
     if method == "initialize":
-        return rpc_response(req_id, {
-            "protocolVersion": "2025-06-18",
+        return ok_result(req_id, {
+            "protocolVersion": negotiate_protocol(params.get("protocolVersion")),
             "capabilities": {"tools": {}},
             "serverInfo": {"name": "minis-apktool-mcp", "version": "1.0.0"},
         })
+    if method == "ping":
+        return ok_result(req_id, {})
     if method == "tools/list":
-        return rpc_response(req_id, {
+        read_only = {"analyze_manifest", "extract_strings", "search_smali"}
+        return ok_result(req_id, {
             "tools": [
                 {
                     "name": name,
                     "description": spec["description"],
                     "inputSchema": spec["inputSchema"],
+                    "annotations": annotations(
+                        read_only=name in read_only,
+                        idempotent=name in read_only,
+                    ),
                 }
                 for name, spec in TOOLS.items()
             ]
         })
     if method == "tools/call":
-        params = req.get("params") or {}
         name = (params.get("name") or "").strip()
         args = params.get("arguments") or {}
         spec = TOOLS.get(name)
         if spec is None:
-            return rpc_response(req_id, {
+            return ok_result(req_id, {
                 "content": [{"type": "text", "text": "未知工具: {}".format(name)}],
                 "isError": True,
             })
@@ -326,11 +340,11 @@ def handle_line(line):
             ok, text = spec["handler"](args)
         except Exception as e:  # noqa: BLE001
             ok, text = False, "工具执行异常: {}".format(e)
-        return rpc_response(req_id, {
+        return ok_result(req_id, {
             "content": [{"type": "text", "text": text}],
             "isError": not ok,
         })
-    return None
+    return error(req_id, METHOD_NOT_FOUND, "Method not found: {}".format(method))
 
 
 def main():

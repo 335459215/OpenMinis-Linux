@@ -7,25 +7,26 @@ import sqlite3
 import sys
 import urllib.parse
 
-PROTOCOL_VERSION = "2025-06-18"
-
-
-def response(req_id, result=None, error=None):
-    value = {"jsonrpc": "2.0", "id": req_id}
-    if error is not None:
-        value["error"] = error
-    else:
-        value["result"] = result
-    return value
+from minis_mcp_common import (
+    METHOD_NOT_FOUND,
+    annotations,
+    encode,
+    error,
+    has_id,
+    negotiate_protocol,
+    parse_line,
+    result as ok_result,
+)
 
 
 def tool_specs():
     text = {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}
+    ro = annotations(read_only=True, idempotent=True)
     return [
-        {"name": "read_query", "description": "执行 SELECT 查询", "inputSchema": text},
-        {"name": "write_query", "description": "执行 INSERT、UPDATE、DELETE 或 CREATE 语句", "inputSchema": text},
-        {"name": "list_tables", "description": "列出 SQLite 数据库中的表", "inputSchema": {"type": "object", "properties": {}}},
-        {"name": "describe_table", "description": "查看指定数据表结构", "inputSchema": {"type": "object", "properties": {"table_name": {"type": "string"}}, "required": ["table_name"]}},
+        {"name": "read_query", "description": "执行 SELECT 查询", "inputSchema": text, "annotations": ro},
+        {"name": "write_query", "description": "执行 INSERT、UPDATE、DELETE 或 CREATE 语句", "inputSchema": text, "annotations": annotations(destructive=True)},
+        {"name": "list_tables", "description": "列出 SQLite 数据库中的表", "inputSchema": {"type": "object", "properties": {}}, "annotations": ro},
+        {"name": "describe_table", "description": "查看指定数据表结构", "inputSchema": {"type": "object", "properties": {"table_name": {"type": "string"}}, "required": ["table_name"]}, "annotations": ro},
     ]
 
 
@@ -81,31 +82,44 @@ def main():
     parser.add_argument("--db-path", required=True)
     args = parser.parse_args()
     for line in sys.stdin:
+        req, failure = parse_line(line)
+        if req is None and failure is None:
+            continue
+        if failure is not None:
+            sys.stdout.write(encode(failure))
+            sys.stdout.flush()
+            continue
+        method = req.get("method")
+        req_id = req.get("id")
+        if not has_id(req):
+            # JSON-RPC notification (incl. notifications/initialized): never reply.
+            continue
         try:
-            req = json.loads(line)
-            method = req.get("method")
-            req_id = req.get("id")
+            params = req.get("params") or {}
             if method == "initialize":
-                result = {"protocolVersion": PROTOCOL_VERSION, "capabilities": {"tools": {}}, "serverInfo": {"name": "minis-sqlite", "version": "1.0.0"}}
-                out = response(req_id, result)
-            elif method == "notifications/initialized":
-                continue
+                result = {
+                    "protocolVersion": negotiate_protocol(params.get("protocolVersion")),
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "minis-sqlite", "version": "1.0.0"},
+                }
+                out = ok_result(req_id, result)
+            elif method == "ping":
+                out = ok_result(req_id, {})
             elif method == "tools/list":
-                out = response(req_id, {"tools": tool_specs()})
+                out = ok_result(req_id, {"tools": tool_specs()})
             elif method == "tools/call":
-                params = req.get("params") or {}
                 try:
                     text = call_tool(args.db_path, str(params.get("name", "")), params.get("arguments") or {})
                     result = {"content": [{"type": "text", "text": text}], "isError": False}
                 except Exception as exc:
                     result = {"content": [{"type": "text", "text": str(exc)}], "isError": True}
-                out = response(req_id, result)
+                out = ok_result(req_id, result)
             else:
-                continue
-            sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+                out = error(req_id, METHOD_NOT_FOUND, "Method not found: " + str(method))
+            sys.stdout.write(encode(out))
             sys.stdout.flush()
         except Exception as exc:
-            sys.stdout.write(json.dumps(response(None, error={"code": -32603, "message": str(exc)}), ensure_ascii=False) + "\n")
+            sys.stdout.write(encode(error(req_id, -32603, str(exc))))
             sys.stdout.flush()
 
 
