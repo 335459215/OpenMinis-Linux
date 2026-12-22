@@ -165,12 +165,12 @@ class ChatViewModel(
             return null
         }
         val sid = realSessionId.ifEmpty { sessionId }
-        val key = "$sid:${normalized.hashCode()}:${normalized.length}"
+        val key = "$sid:${normalized.hashCode()}:${normalized.length}:${hookAnchorKey()}"
         if (key == externalHookPromptKey) return externalHookPromptCache
         val result = hookClient.beforePrompt(
             sessionId = sid,
             query = normalized,
-            budgetChars = 1400,
+            budgetChars = 1400, injectedLineHashes = hookInjectedAnchors(),
         )
         externalHookPromptCache = result.block.takeIf { it.isNotBlank() }
         externalHookPromptKey = key

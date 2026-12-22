@@ -1,6 +1,7 @@
 package com.openminis.app.ui.chat
 
 import com.openminis.app.data.model.AgentToolDefinition
+import com.openminis.app.data.repository.MemoryLineAnchor
 import com.openminis.app.data.repository.MultiAgentSettings
 import com.openminis.app.logging.AppLogger
 import kotlinx.serialization.json.Json
@@ -428,6 +429,13 @@ Scheduled tasks: crontab / at / nohup loops will stop when the app is suspended,
     // narrowest-scope-first, so a long GLOBAL.md can never displace this chat's
     // own rules. Null when memory is off or nothing was admitted.
     val memoryAllocation = memoryAssembly?.allocation
+    // [T-hook-dedupe] Anchors of every native line this prompt is about to
+    // carry (standing rules + daily window + committed recall note), handed
+    // to the plugin hook so recall never re-injects a line the model already
+    // sees in the native block.
+    residentLineAnchors = MemoryLineAnchor.anchorsOfLines(
+        memoryAllocation?.included.orEmpty().flatMap { it.text.lines() },
+    )
     // [GH#357] Split the block: standing rules stay in the byte-stable head,
     // while the daily-log window (+TOC) moves to the dynamic tail. A single
     // memory_write rewrites a daily log, and before this split that was a

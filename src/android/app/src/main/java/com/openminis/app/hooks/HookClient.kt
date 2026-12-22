@@ -41,6 +41,42 @@ internal class HookClient(
         private val JSON = "application/json; charset=utf-8".toMediaType()
         private const val MAX_QUERY_CHARS = 4000
         private const val MAX_RESPONSE_CHARS = 16_000
+
+        /** [T-hook-dedupe] Upper bound for `injected.line_hashes` (body stays a few KB). */
+        private const val MAX_INJECTED_HASHES = 600
+
+        /**
+         * [T-hook-dedupe] Body of POST /hook/before_prompt. Extracted so the
+         * wire contract (incl. the additive `injected` object the plugin reads
+         * to skip lines already in the prompt) is testable without a server.
+         */
+        internal fun beforePromptBody(
+            sessionId: String,
+            query: String,
+            budgetChars: Int,
+            injectedLineHashes: List<String>,
+        ): JSONObject = JSONObject().apply {
+            put("event", "before_prompt")
+            put("app", "minis-ultra")
+            put("version", 1)
+            put("session_id", sessionId)
+            put("query", query.take(MAX_QUERY_CHARS))
+            put("budget_chars", budgetChars)
+            put("messages", JSONArray().put(
+                JSONObject()
+                    .put("role", "user")
+                    .put("content", query.take(MAX_QUERY_CHARS)),
+            ))
+            // [T-hook-dedupe] Anchors of native memory lines already in the
+            // prompt (daily window / GLOBAL.md). Additive: old servers ignore
+            // the field; we omit it entirely when there is nothing to say.
+            if (injectedLineHashes.isNotEmpty()) {
+                put("injected", JSONObject().apply {
+                    put("v", 1)
+                    put("line_hashes", JSONArray(injectedLineHashes.take(MAX_INJECTED_HASHES)))
+                })
+            }
+        }
     }
 
     private val client = OkHttpClient.Builder()
@@ -61,6 +97,7 @@ internal class HookClient(
         sessionId: String,
         query: String,
         budgetChars: Int = 1400,
+        injectedLineHashes: List<String> = emptyList(),
     ): HookBeforePromptResult = withContext(Dispatchers.IO) {
         if (System.currentTimeMillis() < disabledUntilMs) {
             return@withContext HookBeforePromptResult("", 0, 0)
@@ -72,19 +109,12 @@ internal class HookClient(
         val blocks = mutableListOf<String>()
         var responded = 0
         for (endpoint in endpoints) {
-            val body = JSONObject().apply {
-                put("event", "before_prompt")
-                put("app", "minis-ultra")
-                put("version", 1)
-                put("session_id", sessionId)
-                put("query", query.take(MAX_QUERY_CHARS))
-                put("budget_chars", minOf(budgetChars, endpoint.budgetChars))
-                put("messages", JSONArray().put(
-                    JSONObject()
-                        .put("role", "user")
-                        .put("content", query.take(MAX_QUERY_CHARS)),
-                ))
-            }
+            val body = beforePromptBody(
+                sessionId = sessionId,
+                query = query,
+                budgetChars = minOf(budgetChars, endpoint.budgetChars),
+                injectedLineHashes = injectedLineHashes,
+            )
             val response = runCatching { post(endpoint, "/hook/before_prompt", body) }
                 .onFailure {
                     Log.w(TAG, "${endpoint.id} before_prompt failed: ${it.message}")
