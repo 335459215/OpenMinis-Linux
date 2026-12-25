@@ -1119,8 +1119,14 @@ fun ChatScreen(
     // disposed. On re-entry the retained LazyListState may point into history;
     // opening a session asks for its latest output, streaming or finished, so
     // wait for the tail before pinning or a long session lands mid-history.
-    LaunchedEffect(sessionId, sessionLoaded) {
-        if (!sessionLoaded || entryPinRequested) return@LaunchedEffect
+    LaunchedEffect(sessionId, sessionLoaded, messages.isNotEmpty()) {
+        if (entryPinRequested) return@LaunchedEffect
+        // [T-android-coldopen-skeleton] Gate on "content exists" rather than
+        // "loadSession finished": the paint publish now happens before the
+        // request-only digest walk, so waiting for sessionLoaded kept a
+        // fully-painted list sitting at its old offset for the rest of the
+        // restore.
+        if (!sessionLoaded && messages.isEmpty()) return@LaunchedEffect
         entryPinRequested = true
         // Any command queued for the previous session must not land in this
         // one's list (same LazyListState can outlive the ViewModel).
@@ -3099,6 +3105,23 @@ fun ChatScreen(
                     }
                 }
                 val runFold = rememberChatRunFold(flatItems, sessionId)
+                // [T-android-coldopen-skeleton] Cold entry used to paint an
+                // entirely blank pane until loadSession finished, which reads
+                // as a hang. Fill the viewport while there is genuinely
+                // nothing to paint yet: not loaded, no rows, no compaction
+                // progress. Exits on the first `_messages` publish, so it can
+                // never cover real content. Drafts go through the same empty
+                // path but have nothing to load, so they are excluded —
+                // otherwise the skeleton would flash for one frame on "+".
+                if (showEntrySkeleton(
+                        sessionLoaded = sessionLoaded,
+                        paintedRows = messages.size,
+                        isDraft = sessionId.startsWith("__new__"),
+                        compacting = compactProgress != null,
+                    )
+                ) {
+                    ChatLoadingSkeleton(modifier = Modifier.fillMaxSize())
+                }
                 Box {
                 AlwaysStretchOverscrollBox { sharedEffect ->
                 LazyColumn(

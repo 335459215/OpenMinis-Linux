@@ -545,32 +545,6 @@ internal fun ChatViewModel.loadSession() {
         _compactSummary.value = marker?.summary
         if (marker != null) stateHydrationPending = true  // [T-state-hydration] compacted history
         _cachedLatestMarker = marker
-        if (marker == null) {
-            val oldest = loaded.llmOldestSortOrder
-            if (oldest != null) {
-                // [P1-15] The digest walk and the before-count are independent
-                // reads over the rows older than `oldest`: the count depends
-                // only on (sessionId, oldest) — never on the digest result —
-                // and the arithmetic below joins the two. The marker == null
-                // gate above is a genuine serial dependency and stays.
-                coroutineScope {
-                    val prefixDef = async(Dispatchers.IO) { collectDigestLines(oldest) }
-                    val countDef = async(Dispatchers.IO) {
-                        chatRepository.dao.countMessagesBeforeSort(sessionId, oldest)
-                    }
-                    val prefix = prefixDef.await()
-                    val notExcerpted = (countDef.await() - prefix.size).coerceAtLeast(0)
-                    if (prefix.isNotEmpty() || notExcerpted > 0) {
-                        val trimmed = llmDigestLines.toList()
-                        val omitted = llmDigestOmitted
-                        llmDigestLines.clear()
-                        llmDigestOmitted = 0
-                        rememberDigestLines(prefix + trimmed)
-                        llmDigestOmitted += omitted + notExcerpted
-                    }
-                }
-            }
-        }
 
         com.openminis.app.diagnostics.PerfLongCtx.step(
             sessionId,
@@ -595,6 +569,40 @@ internal fun ChatViewModel.loadSession() {
             applyCompactMarkerGraying(ordered, marker, loaded.messages, historyDbIds)
         }
         refreshHistoryEdges()
+
+        // [T-android-coldopen-digest-after-paint] The request-only digest
+        // walk (page-by-page over rows older than the parse window) used to
+        // run BEFORE the emit above, so a long session held a blank list
+        // through dozens of IO pages. It feeds the NEXT outgoing request,
+        // never the painted list — so it belongs after the first paint.
+        // Still awaited in this same coroutine: a send that lands in this
+        // window would only lose the folded excerpt for one turn, but the
+        // await keeps the common case exact.
+        if (marker == null) {
+            val oldest = loaded.llmOldestSortOrder
+            if (oldest != null) {
+                // [P1-15] The digest walk and the before-count are independent
+                // reads over the rows older than `oldest`: the count depends
+                // only on (sessionId, oldest) — never on the digest result —
+                // and the arithmetic below joins the two.
+                coroutineScope {
+                    val prefixDef = async(Dispatchers.IO) { collectDigestLines(oldest) }
+                    val countDef = async(Dispatchers.IO) {
+                        chatRepository.dao.countMessagesBeforeSort(sessionId, oldest)
+                    }
+                    val prefix = prefixDef.await()
+                    val notExcerpted = (countDef.await() - prefix.size).coerceAtLeast(0)
+                    if (prefix.isNotEmpty() || notExcerpted > 0) {
+                        val trimmed = llmDigestLines.toList()
+                        val omitted = llmDigestOmitted
+                        llmDigestLines.clear()
+                        llmDigestOmitted = 0
+                        rememberDigestLines(prefix + trimmed)
+                        llmDigestOmitted += omitted + notExcerpted
+                    }
+                }
+            }
+        }
 
         // [T-p9-revert-recovery] A staged revert survives process death on
         // disk: re-register the record (the banner comes back) and re-apply

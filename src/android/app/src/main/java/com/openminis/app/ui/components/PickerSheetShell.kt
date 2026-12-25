@@ -42,11 +42,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openminis.app.R
@@ -106,11 +111,36 @@ internal fun PickerSheetShell(
         // sheet far deeper than the chat composer's, which uses the
         // inset on its own — the mismatch that reads as "the picker
         // floats too high off the home indicator".
+        // [T-model-picker-scroll-ownership] Inner connection: we are consulted
+        // before the sheet's own ConsumeSwipe connection on post-scroll and
+        // after it on pre-scroll. Intercepting the list's leftover delta here
+        // stops M3 1.3.2's onPostScroll/onPostFling from dragging the sheet
+        // (downward drag stuck) and from unconditionally settling it to
+        // Hidden (upward scroll dismissed the picker).
+        val scrollArbiter = remember(listState) {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset = Offset(
+                    0f,
+                    SheetScrollArbiter.postScrollConsumed(available.y, listState.canScrollBackward),
+                )
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                    Velocity(
+                        0f,
+                        SheetScrollArbiter.postFlingConsumed(available.y, listState.canScrollBackward),
+                    )
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.9f)
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .nestedScroll(scrollArbiter),
         ) {
             // ── Title bar (iOS: "Choose Model" + Done) — CENTERED title +
             // trailing Done, byte-for-byte the main picker's layout. ──
