@@ -51,6 +51,18 @@ class MemoryLineAnchorTest {
     }
 
     @Test
+    fun unicodeWhitespaceIsStrippedBeforeNfkc() {
+        // Android's ICU regex rejects (?U), so the explicit whitespace class
+        // must still cover Python's \s (NBSP / ideographic space) at prefix
+        // strip time — before NFKC would fold them to a plain space.
+        val plain = MemoryLineAnchor.anchorHash("用户偏好中文回复")
+        assertEquals(plain, MemoryLineAnchor.anchorHash("\u30001. 用户偏好中文回复"))
+        assertEquals(plain, MemoryLineAnchor.anchorHash("\u00A0- 用户偏好中文回复"))
+        assertEquals(plain, MemoryLineAnchor.anchorHash("12:34\u3000[memory]\u3000用户偏好中文回复"))
+        assertEquals(MemoryLineAnchor.anchorHash("a b"), MemoryLineAnchor.anchorHash("a\u3000\u00A0b"))
+    }
+
+    @Test
     fun distinctLinesDistinctAnchors() {
         assertNotEquals(
             MemoryLineAnchor.anchorHash("第一条记忆"),

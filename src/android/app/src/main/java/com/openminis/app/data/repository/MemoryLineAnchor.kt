@@ -20,16 +20,26 @@ import java.util.Locale
  *   collapse whitespace → trim → lowercase → sha256 hex → first 16 chars.
  * Blank lines have no anchor ("").
  *
- * `(?U)` makes `\s` Unicode-aware like Python's `re` (NBSP, U+3000, …) and
- * [trimUnicode] mirrors Python's `str.strip()` (Kotlin's `trim()` skips NBSP).
+ * Android's regex backend is ICU, which rejects Java's inline `(?U)`
+ * UNICODE_CHARACTER_CLASS flag (PatternSyntaxException at class init →
+ * ExceptionInInitializerError → crash loop). Spell Python's Unicode `\s` set
+ * out explicitly instead: \t-\r, \x1c-\x20, \x85, \xa0, \u1680, \u2000-\u200a,
+ * \u2028-\u2029, \u202f, \u205f, \u3000 (matches str.isspace()); \d is
+ * written \p{Nd} to match Python's Unicode-aware \d. [trimUnicode] mirrors
+ * Python's `str.strip()` (Kotlin's `trim()` skips NBSP).
  */
 internal object MemoryLineAnchor {
 
-    private val LINE_PREFIX_REGEX = Regex("(?U)^\\s*(?:[-*+]|\\d+[.)])\\s+")
+    // Exact Unicode whitespace class from Python `re` / str.isspace().
+    private const val WS_CLASS =
+        "\u0009-\u000D\u001C-\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000"
+
+    private val LINE_PREFIX_REGEX = Regex("^[$WS_CLASS]*(?:[-*+]|\\p{Nd}+[.)])[$WS_CLASS]+")
     private val MIRROR_META_REGEX = Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL)
-    private val TIME_PREFIX_REGEX = Regex("(?U)^\\s*\\d{1,2}:\\d{2}\\s*\\[[^\\]]*\\]\\s*")
-    private val WHITESPACE_REGEX = Regex("(?U)\\s+")
-    private val TRIM_REGEX = Regex("(?U)^\\s+|\\s+$")
+    private val TIME_PREFIX_REGEX =
+        Regex("^[$WS_CLASS]*\\p{Nd}{1,2}:\\p{Nd}{2}[$WS_CLASS]*\\[[^\\]]*\\][$WS_CLASS]*")
+    private val WHITESPACE_REGEX = Regex("[$WS_CLASS]+")
+    private val TRIM_REGEX = Regex("^[$WS_CLASS]+|[$WS_CLASS]+$")
 
     private fun trimUnicode(value: String): String = TRIM_REGEX.replace(value, "")
 
